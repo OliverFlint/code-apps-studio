@@ -173,7 +173,9 @@ export function createPptb() {
       const result = await terminal.execute(session.id, command);
       const added = result.exitCode === 0;
       onResult({ command, status: added ? 'added' : 'failed', output: result.output || result.error });
-      if (!added) throw new Error('The batch stopped at the failed command. Review the terminal output and reload before retrying.');
+      if (!added) {
+        throw new Error('The batch stopped at the failed command. The CLI may have partially updated the project. Review the terminal output and local file changes before retrying, even if the source shows as Added.');
+      }
     }
   }
 

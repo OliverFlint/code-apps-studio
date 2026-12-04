@@ -33,7 +33,17 @@ Existing-source detection uses native Dataverse entries under `databaseReference
 
 This private scaffold uses the local Debug loader. A marketplace package would require owner, licensing, and repository metadata.
 
-An authenticated smoke test in Toolbox Insider 1.2.9 with `pa` 1.4.2 verified discovery, environment matching and mismatch blocking, duplicate detection, and a mixed table, Custom API, and flow batch against a disposable project in a development environment. Preview left the project files untouched, and all three additions appeared as registered after reload. Batch failure and stop-on-error behavior are covered by the mocked adapter test.
+An authenticated smoke test in Toolbox Insider 1.2.9 with `pa` 1.4.2 verified discovery, environment matching and mismatch blocking, duplicate detection, and a mixed table, Custom API, and flow batch against a disposable project in a development environment. Preview left the project files untouched, and all three additions appeared as registered after reload.
+
+A separate three-command run introduced a local file conflict after flow service generation. The flow remained registered after reload, the Custom API remained unregistered, and the Currency table command was never attempted. The Toolbox terminal and command results showed the API error. Terminal excerpt with the local path omitted:
+
+```text
+Flow added successfully.
+pa app add dataverse-api --api-name msdyn_ActivateWorkflow
+EISDIR: illegal operation on a directory, open '…/msdyn_ActivateWorkflow.Schema.json'
+```
+
+In an earlier run, a schema read error occurred after the CLI wrote a flow config reference and schema, before it generated the model and service. The Added marker reflects registration metadata, so inspect local file changes after a failed command.
 
 ## References
 

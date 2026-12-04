@@ -168,7 +168,7 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     assert.deepEqual(calls.splice(0), ['pa --version', authCommand]);
     assert.equal(results.length, 0);
     authOutput = `C:\\Projects>${authCommand}\r\n{"signedIn":true}\r\n`;
-    await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped/);
+    await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped.*partially updated.*shows as Added/);
     assert.deepEqual(calls, ['pa --version', authCommand, commandFor(table), commandFor(flow)]);
     assert.deepEqual(results.map(result => result.status), ['added', 'failed']);
   } finally {
