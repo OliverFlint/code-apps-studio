@@ -22,7 +22,11 @@ pa auth status
 
 Open the Code Apps project folder, browse the three catalogues, and select sources across them. **Columns** opens a table's metadata. **Preview commands** shows the project path and exact commands. **Confirm and run** checks CLI availability and cached sign-in in the Toolbox terminal before starting the batch. Preview remains available when the host exposes file access and Dataverse but lacks terminal execution.
 
-Open **Project Inspector** to see the project environment, registered tables, Custom APIs, and flows, and the local files behind each entry. Each registration shows **Expected files present**, **Files missing**, or **Unable to verify** when local metadata cannot identify all expected paths. The inspector checks file presence without running the CLI.
+Large catalogues show 75 sources per page. Search covers the full catalogue, and selection persists across pages.
+
+Choose **Refresh** or **Remove** in Data Source Explorer to work with sources already registered in the local project. Both actions support Dataverse tables, Custom APIs, and cloud flows, and use the same preview, confirmation, and stop-on-error flow as Add. Refreshing a Custom API reruns `pa app add dataverse-api` as documented by Microsoft. Removal updates local bindings and generated files. Imports that used a removed source may need updating.
+
+Open **Project Inspector** to see the project environment, registered tables, Custom APIs, and flows, and the local files behind each entry. Each registration shows **Expected files present**, **Files missing**, or **Unable to verify** when local metadata cannot identify all expected paths. **Show issues only** displays sources with missing files or incomplete evidence. The inspector checks file presence without running the CLI.
 
 ## How it works
 

@@ -63,6 +63,62 @@ test('uses the current Microsoft command for each type and rejects shell syntax'
   assert.throws(() => review(local, connection, [api]), /at least one/);
 });
 
+const maintenanceConfig = {
+  databaseReferences: { 'default.cds': { dataSources: { Companies: { logicalName: 'account', entitySetName: 'accounts' } } } },
+  connectionReferences: {
+    Flow: { dataSources: ['sendreminder'], workflowDetails: { workflowName: flowId, workflowEntityId: workflowId } },
+  },
+};
+
+test('reviews refresh and removal using registered binding names and safe CLI arguments', () => {
+  const local = { ...snapshot(maintenanceConfig), apiSchemas: [api.id] };
+  assert.deepEqual(review(local, connection, [table, api, flow], 'refresh').entries.map(entry => entry.command), [
+    'pa app refresh data-source --name Companies --non-interactive',
+    'pa app add dataverse-api --api-name contoso_Check --non-interactive',
+    'pa app refresh data-source --name sendreminder --non-interactive',
+  ]);
+  assert.deepEqual(review(local, connection, [table, api, flow], 'remove').entries.map(entry => entry.command), [
+    'pa app remove data-source --connector dataverse --name Companies --force --non-interactive',
+    'pa app remove data-source --connector dataverse --name contoso_Check --force --non-interactive',
+    `pa app remove flow --flow-id ${flowId} --force --non-interactive`,
+  ]);
+  assert.throws(() => review(snapshot(), connection, [table], 'remove'), /registered/);
+  const unsafe = snapshot({ databaseReferences: { 'default.cds': { dataSources: { 'account & other': { logicalName: 'account' } } } } });
+  assert.throws(() => review(unsafe, connection, [table], 'remove'), /registered/);
+  const ambiguous = snapshot({ ...maintenanceConfig,
+    connectionReferences: { ...maintenanceConfig.connectionReferences, Connector: { dataSources: ['Companies'] } },
+  });
+  assert.throws(() => review(ambiguous, connection, [table], 'refresh'), /registered/);
+  const apiCollision = { ...snapshot({
+    databaseReferences: { 'default.cds': { dataSources: { Contacts: { logicalName: 'contact', entitySetName: api.id, isHidden: true } } } },
+  }), apiSchemas: [api.id] };
+  assert.throws(() => review(apiCollision, connection, [api], 'remove'), /registered/);
+});
+
+test('maintenance batches report their operation and stop on a changed binding', async () => {
+  const original = { ...snapshot(maintenanceConfig), apiSchemas: [api.id] };
+  let local = original;
+  const results: CommandOutcome[] = [];
+  const plan = review(original, connection, [table, flow, api], 'remove');
+  await assert.rejects(executePlan(plan, {
+    readProject: async () => local,
+    connection: async () => connection,
+    run: async (_path, commands, report, beforeEach) => {
+      assert.equal(await beforeEach(0), true);
+      report({ command: commands[0], status: 'added' });
+      local = { ...snapshot({
+        ...maintenanceConfig, databaseReferences: { 'default.cds': { dataSources: { Contacts: { logicalName: 'contact', entitySetName: api.id } } } },
+      }), apiSchemas: [api.id] };
+      assert.equal(await beforeEach(1), true);
+      report({ command: commands[1], status: 'added' });
+      await beforeEach(2);
+    },
+  }, result => results.push(result)), /source binding changed/);
+  assert.deepEqual(results.map(result => [result.operation, result.status]), [
+    ['remove', 'removed'], ['remove', 'removed'], ['remove', 'not-run'],
+  ]);
+});
+
 test('solution flow discovery uses the CLI resource ID and requires a Power Apps trigger', () => {
   const row = { resourceid: flowId, workflowid: workflowId, name: flow.name, statecode: 1 };
   const data = (kind: string) => JSON.stringify({ properties: { definition: { triggers: { manual: { kind } } } } });
@@ -82,7 +138,7 @@ test('confirmation rejects a changed project or connection before opening a term
     connection: async () => connection,
     run,
   }, result => outcomes.push(result)), /changed after preview/);
-  assert.deepEqual(outcomes, [{ command: commandFor(table), source: table, status: 'not-run' }]);
+  assert.deepEqual(outcomes, [{ command: commandFor(table), source: table, operation: 'add', status: 'not-run' }]);
   await assert.rejects(executePlan(approved, {
     readProject: async () => snapshot(),
     connection: async () => ({ ...connection, key: 'new connection' }),
@@ -182,7 +238,7 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     assert.deepEqual(calls.splice(0), ['pa --version', authCommand]);
     assert.deepEqual(results.splice(0).map(result => result.status), Array(6).fill('not-run'));
     authOutput = `C:\\Projects>${authCommand}\r\n{"signedIn":true}\r\n`;
-    await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped.*partially updated.*shows as Added/);
+    await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped.*partially updated/);
     assert.deepEqual(calls, ['pa --version', authCommand, commandFor(table), commandFor(flow)]);
     assert.deepEqual(results.map(result => result.status), ['added', 'failed', 'not-run']);
     assert.deepEqual(results.map(result => result.source.id), [table.id, flow.id, 'contact']);

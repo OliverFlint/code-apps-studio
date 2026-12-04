@@ -3,8 +3,8 @@ import { explain } from '../adapters/pptb';
 import type { Pptb } from '../adapters/pptb';
 import { environmentIssue, isExisting, normalize, parseProject, sourceKey } from '../core/model';
 import type { Column, Connection, Kind, Project, ProjectSnapshot, Source } from '../core/model';
-import { executePlan, review } from '../core/execution';
-import type { CommandOutcome, Plan } from '../core/execution';
+import { canSelect, executePlan, review } from '../core/execution';
+import type { CommandOutcome, Operation, Plan } from '../core/execution';
 import { inspectProject } from '../core/inspection';
 import type { ProjectInspection } from '../core/inspection';
 import { ProjectInspector } from './ProjectInspector';
@@ -18,9 +18,14 @@ const hints: Record<Kind, string> = {
 
 type OpenProject = { snapshot: ProjectSnapshot; project: Project };
 const outcomeLabels: Record<CommandOutcome['status'], string> = {
-  added: 'Added', failed: 'Failed', skipped: 'Skipped', 'not-run': 'Not run',
+  added: 'Added', refreshed: 'Refreshed', removed: 'Removed', failed: 'Failed', skipped: 'Skipped', 'not-run': 'Not run',
+};
+const operationLabels: Record<Operation, string> = { add: 'Add', refresh: 'Refresh', remove: 'Remove' };
+const kindLabels: Record<Kind, [string, string]> = {
+  table: ['table', 'tables'], api: ['Custom API', 'Custom APIs'], flow: ['cloud flow', 'cloud flows'],
 };
 const outcomeId = (source: Source) => `outcome-${source.kind}-${normalize(source.id)}`;
+const cataloguePageSize = 75;
 
 export function Explorer({ host }: { host: Pptb | null }) {
   const [module, setModule] = useState<'explorer' | 'inspector'>('explorer');
@@ -30,9 +35,11 @@ export function Explorer({ host }: { host: Pptb | null }) {
   }>();
   const [connection, setConnection] = useState<Connection | null>(null);
   const [kind, setKind] = useState<Kind>('table');
+  const [operation, setOperation] = useState<Operation>('add');
   const [sources, setSources] = useState<Source[]>([]);
   const [selected, setSelected] = useState<Record<string, Source>>({});
   const [filter, setFilter] = useState('');
+  const [cataloguePage, setCataloguePage] = useState(0);
   const [inspected, setInspected] = useState<Source>();
   const [columns, setColumns] = useState<Column[]>();
   const [catalogError, setCatalogError] = useState('');
@@ -45,11 +52,36 @@ export function Explorer({ host }: { host: Pptb | null }) {
   const [results, setResults] = useState<CommandOutcome[]>([]);
   const [failures, setFailures] = useState<Record<string, CommandOutcome>>({});
   const action = useRef(false);
+  const cataloguePane = useRef<HTMLElement>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const resultsTitle = useRef<HTMLHeadingElement>(null);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
+  const focusAfterReview = useRef<'trigger' | 'results' | null>(null);
+  const columnsTrigger = useRef<HTMLButtonElement>(null);
+  const columnsClose = useRef<HTMLButtonElement>(null);
+  const sourceFilter = useRef<HTMLInputElement>(null);
+  const restoreColumnsFocus = useRef(false);
 
   useEffect(() => {
-    if (plan) reviewTitle.current?.focus();
-  }, [plan]);
+    if (plan) {
+      reviewTitle.current?.focus();
+    } else if (!busy && focusAfterReview.current) {
+      const target = focusAfterReview.current === 'trigger' ? previewTrigger.current : resultsTitle.current;
+      target?.focus();
+      focusAfterReview.current = null;
+    }
+  }, [plan, busy]);
+
+  useEffect(() => {
+    if (inspected) {
+      columnsClose.current?.focus();
+    } else if (restoreColumnsFocus.current) {
+      const trigger = columnsTrigger.current;
+      const target = trigger?.isConnected && !trigger.disabled ? trigger : sourceFilter.current;
+      target?.focus();
+      restoreColumnsFocus.current = false;
+    }
+  }, [inspected]);
 
   const projectSnapshot = opened?.snapshot;
   useEffect(() => {
@@ -132,13 +164,31 @@ export function Explorer({ host }: { host: Pptb | null }) {
   }, [host, inspected, connectionKey, connectedEnvironment]);
 
   const issue = opened ? environmentIssue(opened.project, connection) : undefined;
-  const pending = Object.values(selected).filter(source => opened && !isExisting(opened.project, source));
+  const pending = Object.values(selected).filter(source => opened && canSelect(opened.project, source, operation));
+  const selectionSummary = (Object.keys(kinds) as Kind[]).flatMap(category => {
+    const count = pending.filter(source => source.kind === category).length;
+    return count ? [`${count} ${kindLabels[category][count === 1 ? 0 : 1]}`] : [];
+  }).join(' · ');
   const retry = results.filter(result => ['failed', 'not-run'].includes(result.status)
-    && opened && !isExisting(opened.project, result.source)).map(result => result.source);
+    && opened && canSelect(opened.project, result.source, result.operation)).map(result => result.source);
   const earlierFailures = Object.values(failures).filter(result => opened && isExisting(opened.project, result.source)
     && !results.some(current => current.command === result.command && current.status === 'failed'));
-  const visible = sources.filter(source => normalize(`${source.name} ${source.id} ${source.detail ?? ''}`).includes(normalize(filter)));
-  const catalogLoading = Boolean(connectionKey && loading);
+  const catalogue = operation === 'add' ? sources : [...new Map((opened?.project.registered ?? [])
+    .filter(source => source.kind === kind).map(source => [sourceKey(source), source])).values()];
+  const visible = catalogue.filter(source => normalize(`${source.name} ${source.id} ${source.detail ?? ''}`).includes(normalize(filter)));
+  const lastCataloguePage = Math.max(0, Math.ceil(visible.length / cataloguePageSize) - 1);
+  const currentCataloguePage = Math.min(cataloguePage, lastCataloguePage);
+  const firstVisible = currentCataloguePage * cataloguePageSize;
+  const pageSources = visible.slice(firstVisible, firstVisible + cataloguePageSize);
+  const canGoPrevious = currentCataloguePage > 0 && !busy && !plan;
+  const canGoNext = currentCataloguePage < lastCataloguePage && !busy && !plan;
+  useEffect(() => {
+    if (cataloguePane.current) cataloguePane.current.scrollTop = 0;
+  }, [currentCataloguePage, filter, kind, operation]);
+  const catalogMessage = operation === 'add'
+    ? !connectionKey ? 'Connect to Dataverse in Toolbox to browse available sources.'
+      : loading ? 'Loading data sources…' : catalogError
+    : !opened ? 'Open a Code Apps project to see its registered sources.' : '';
   const currentInspection = inspection?.snapshot === projectSnapshot ? inspection : undefined;
 
   async function loadProject(path: string) {
@@ -174,6 +224,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
     setBusy(true);
     setMessage('');
     setSelected({});
+    setCataloguePage(0);
     setPlan(undefined);
     setLoading(true);
     setCatalogError('');
@@ -198,6 +249,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
   function changeKind(next: Kind) {
     if (kind === next) return;
     setKind(next);
+    setCataloguePage(0);
     setFilter('');
     setInspected(undefined);
     setSources([]);
@@ -215,10 +267,13 @@ export function Explorer({ host }: { host: Pptb | null }) {
     });
   }
 
-  function preview(sources: Source[]) {
+  function preview(sources: Source[], trigger: HTMLButtonElement, requestedOperation = operation) {
     if (!opened) return;
     setMessage('');
-    try { setPlan(review(opened.snapshot, connection, sources)); }
+    try {
+      setPlan(review(opened.snapshot, connection, sources, requestedOperation));
+      previewTrigger.current = trigger;
+    }
     catch (error) { setMessage(explain(error)); }
   }
 
@@ -232,7 +287,8 @@ export function Explorer({ host }: { host: Pptb | null }) {
     try {
       await executePlan(plan, host, result => {
         setResults(current => [...current, result]);
-        if (result.status === 'failed' || result.status === 'added') {
+        if ((result.status === 'failed' && result.operation === 'add')
+          || result.status === 'added' || result.status === 'refreshed' || result.status === 'removed') {
           setFailures(current => {
             const key = sourceKey(result.source);
             const updated = { ...current };
@@ -251,6 +307,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
       catch (error) { setMessage(current => [current, explain(error)].filter(Boolean).join(' ')); }
       setSelected({});
       action.current = false;
+      focusAfterReview.current = 'results';
       setBusy(false);
     }
   }
@@ -277,7 +334,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
         <p className="path">{opened?.snapshot.path ?? 'Choose the folder that contains power.config.json.'}</p>
       </div>
       <div className="actions">
-        {host && <button disabled={busy} onClick={() => void reload()}>Reload</button>}
+        {host && <button disabled={busy || Boolean(plan)} onClick={() => void reload()}>Reload</button>}
         <button className="primary" disabled={!host?.canChoose || busy || Boolean(plan)} onClick={() => void openProject()}>
           {opened ? 'Change folder' : 'Open folder'}
         </button>
@@ -286,10 +343,6 @@ export function Explorer({ host }: { host: Pptb | null }) {
 
     {!host && <p className="notice">Load this tool in Power Platform Toolbox to access local project folders and Dataverse.</p>}
     {host && !host.canChoose && <p className="notice">Folder selection is unavailable in this Toolbox host.</p>}
-    {opened && module === 'explorer' && <p className={issue ? 'notice warning' : 'notice environment'}>
-      {issue ?? 'Project and Toolbox environments match.'}
-      <small>Project <code>{opened.project.environmentId}</code> · Toolbox <code>{connectedEnvironment ?? 'Unverified'}</code></small>
-    </p>}
     {message && <p role="status" className="notice">{message}</p>}
 
     {module === 'inspector' ? <ProjectInspector
@@ -298,39 +351,78 @@ export function Explorer({ host }: { host: Pptb | null }) {
     /> : <>
     <section className="explorer" aria-labelledby="explorer-title">
       <div className="explorer-heading">
-        <h1 id="explorer-title">Data Source Explorer</h1>
-        <p>{hints[kind]}</p>
+        <div>
+          <h1 id="explorer-title">Data Source Explorer</h1>
+          <p>{operation === 'add' ? hints[kind] : `Select registered sources to ${operation} in this project.`}</p>
+        </div>
+        {opened && <div role="status" className={issue ? 'header-environment warning' : 'header-environment'}>
+          <small>{issue ?? 'Project and Toolbox environments match.'}</small>
+          {issue ? <small>Project <code>{opened.project.environmentId}</code></small> : <code>{opened.project.environmentId}</code>}
+          {issue && <small>Toolbox <code>{connectedEnvironment ?? 'Unverified'}</code></small>}
+        </div>}
       </div>
       <div className="toolbar">
-        <nav aria-label="Data source type">
-          {(Object.keys(kinds) as Kind[]).map(key => <button key={key} aria-pressed={kind === key}
-            disabled={busy || Boolean(plan)} onClick={() => changeKind(key)}>{kinds[key]}</button>)}
-        </nav>
-        <input type="search" aria-label="Filter data sources" placeholder="Filter by name or ID"
-          value={filter} onChange={event => setFilter(event.target.value)} />
+        <div className="toolbar-group toolbar-operation">
+          <span id="operation-label">Operation</span>
+          <nav aria-labelledby="operation-label">
+            {(Object.keys(operationLabels) as Operation[]).map(value => <button key={value} aria-pressed={operation === value}
+              disabled={busy || Boolean(plan)} onClick={() => {
+                if (operation === value) return;
+                setOperation(value);
+                setCataloguePage(0);
+                setSelected({});
+                setFilter('');
+                setInspected(undefined);
+              }}>{operationLabels[value]}</button>)}
+          </nav>
+        </div>
+        <div className="toolbar-group">
+          <span id="source-type-label">Source type</span>
+          <nav aria-labelledby="source-type-label">
+            {(Object.keys(kinds) as Kind[]).map(key => <button key={key} aria-pressed={kind === key}
+              disabled={busy || Boolean(plan)} onClick={() => changeKind(key)}>{kinds[key]}</button>)}
+          </nav>
+        </div>
+        <input ref={sourceFilter} type="search" aria-label="Filter data sources" placeholder="Filter by name or ID"
+          value={filter} onChange={event => {
+            setFilter(event.target.value);
+            setCataloguePage(0);
+          }} />
       </div>
       <div className={inspected ? 'content split' : 'content'}>
-        <section aria-label={kinds[kind]}>
-          {(!connectionKey || catalogLoading || catalogError || !visible.length) && <p className="empty" role="status">
-            {!connectionKey ? 'Connect to Dataverse in Toolbox to browse available sources.'
-              : catalogLoading ? 'Loading data sources…' : catalogError || 'No matching data sources.'}
+        <section ref={cataloguePane} aria-label={kinds[kind]}>
+          {(catalogMessage || !visible.length) && <p className="empty" role="status">
+            {catalogMessage || (operation !== 'add' && !filter ? 'No registered data sources in this category.' : 'No matching data sources.')}
           </p>}
-          {connectionKey && !catalogLoading && !catalogError && visible.length > 0 && <ul className="sources">
-            {visible.map(source => {
+          {!catalogMessage && visible.length > 0 && <ul className="sources">
+            {pageSources.map(source => {
               const key = sourceKey(source);
               const existing = opened && isExisting(opened.project, source);
+              const selectable = opened && canSelect(opened.project, source, operation);
+              const unavailable = operation !== 'add' && !selectable;
+              const unavailableId = unavailable ? `unavailable-${outcomeId(source)}` : undefined;
               return <li key={key}>
                 <label>
-                  <input type="checkbox" aria-label={`${source.name} (${source.id})`} checked={Boolean(selected[key]) && !existing}
-                    disabled={!opened || Boolean(issue) || existing || busy || Boolean(plan)} onChange={() => toggle(source)} />
-                  <span><strong>{source.name}</strong><code>{source.id}</code></span>
+                  <input type="checkbox" aria-label={`${source.name} (${source.id})`} checked={Boolean(selected[key]) && Boolean(selectable)}
+                    aria-describedby={unavailableId}
+                    disabled={!selectable || Boolean(issue) || busy || Boolean(plan)} onChange={() => toggle(source)} />
+                  <span>
+                    <strong>{source.name}</strong><code>{source.id}</code>
+                    {unavailable && <small id={unavailableId} className="source-unavailable">
+                      {operationLabels[operation]} requires a unique, supported CLI target.
+                    </small>}
+                  </span>
                 </label>
                 {existing && (failures[key]
                   ? <a className="existing warning" href={`#${outcomeId(source)}`}>Registered after failure</a>
-                  : <span className="existing">Added</span>)}
+                  : operation === 'add' && <span className="existing">Added</span>)}
                 {source.detail && <span className="detail">{source.detail}</span>}
-                {source.kind === 'table' && <button disabled={busy} onClick={() => {
-                  if (inspected?.id === source.id) return;
+                {source.kind === 'table' && operation === 'add' && <button disabled={busy} onClick={event => {
+                  columnsTrigger.current = event.currentTarget;
+                  if (inspected?.id === source.id) {
+                    columnsClose.current?.focus();
+                    return;
+                  }
                   setInspected(source); setColumns(undefined); setColumnError('');
                 }}>Columns<span className="sr-only"> for {source.name}</span></button>}
               </li>;
@@ -338,18 +430,36 @@ export function Explorer({ host }: { host: Pptb | null }) {
           </ul>}
         </section>
         {inspected && <aside aria-label="Column inspector">
-          <div className="aside-heading"><h2>{inspected.name}</h2><button onClick={() => setInspected(undefined)}>Close</button></div>
+          <div className="aside-heading"><h2>{inspected.name}</h2><button ref={columnsClose} onClick={() => {
+            restoreColumnsFocus.current = true;
+            setInspected(undefined);
+          }}>Close</button></div>
           {columns ? <table><thead><tr><th>Column</th><th>Type</th></tr></thead><tbody>
             {columns.map(column => <tr key={column.id}><td>{column.name}<code>{column.id}</code></td><td>{column.type || 'Unknown'}</td></tr>)}
           </tbody></table> : <p role="status">{columnError || 'Loading columns…'}</p>}
           {columns?.length === 0 && <p>No columns found.</p>}
         </aside>}
       </div>
+      {!catalogMessage && lastCataloguePage > 0 && <nav className="catalogue-pagination" aria-label="Data source pages">
+        <span aria-live="polite">{firstVisible + 1}–{firstVisible + pageSources.length} of {visible.length}</span>
+        <div className="actions">
+          <button aria-disabled={!canGoPrevious} onClick={() => {
+            if (canGoPrevious) setCataloguePage(currentCataloguePage - 1);
+          }}>Previous</button>
+          <button aria-disabled={!canGoNext} onClick={() => {
+            if (canGoNext) setCataloguePage(currentCataloguePage + 1);
+          }}>Next</button>
+        </div>
+      </nav>}
       <footer>
-        <span aria-live="polite">{pending.length} selected{busy ? ' · Working…' : ''}</span>
+        <span aria-live="polite">
+          {pending.length} selected{busy ? ' · Working…' : ''}
+          {selectionSummary && <small className="selection-summary">{selectionSummary}</small>}
+        </span>
         <div className="actions">
           <button disabled={!pending.length || busy || Boolean(plan)} onClick={() => setSelected({})}>Clear</button>
-          <button className="primary" disabled={!pending.length || Boolean(issue) || busy || Boolean(plan)} onClick={() => preview(pending)}>Preview commands</button>
+          <button className="primary" disabled={!pending.length || Boolean(issue) || busy || Boolean(plan)}
+            onClick={event => preview(pending, event.currentTarget)}>Preview commands</button>
         </div>
       </footer>
     </section>
@@ -359,24 +469,37 @@ export function Explorer({ host }: { host: Pptb | null }) {
         Review {plan.entries.length} {plan.entries.length === 1 ? 'command' : 'commands'}
       </h2>
       <p>Run in <code>{plan.snapshot.path}</code>. The Microsoft CLI updates the local project and generates its data source files.</p>
-      <pre>{plan.entries.map(entry => entry.command).join('\n')}</pre>
+      {plan.operation === 'remove' && <p className="notice warning">
+        Removal deletes these registrations and their generated files from the project. Code that imports them may need updating.
+      </p>}
+      <ol className="review-commands">
+        {plan.entries.map(({ source, command }) => <li key={sourceKey(source)}>
+          <strong>{source.name}</strong> <span className="detail">· {kindLabels[source.kind][0]}</span>
+          <pre>{command}</pre>
+        </li>)}
+      </ol>
       {!host?.canRun && <p>Copy these commands and run them from the project folder. This Toolbox host does not support terminal execution.</p>}
       <div className="actions">
-        <button onClick={() => setPlan(undefined)}>Cancel</button>
-        <button className="primary" disabled={!host?.canRun || busy} onClick={() => void confirm()}>Confirm and run</button>
+        <button onClick={() => {
+          focusAfterReview.current = 'trigger';
+          setPlan(undefined);
+        }}>Cancel</button>
+        <button className="primary" disabled={!host?.canRun || busy} onClick={() => void confirm()}>
+          {plan.operation === 'remove' ? 'Confirm removal' : 'Confirm and run'}
+        </button>
       </div>
     </section>}
     {results.length > 0 && <section className="review" aria-label="Command results">
-      <h2>Command results</h2>
+      <h2 ref={resultsTitle} tabIndex={-1}>Command results</h2>
       {[...results, ...earlierFailures].map(result => <details key={`${result.status}-${result.command}`}
-        id={result.status === 'failed' ? outcomeId(result.source) : undefined} open={result.status === 'failed'}>
+        id={result.status === 'failed' && result.operation === 'add' ? outcomeId(result.source) : undefined} open={result.status === 'failed'}>
         <summary>{outcomeLabels[result.status]} · <code>{result.command}</code></summary>
-        {result.status === 'failed' && opened && isExisting(opened.project, result.source)
+        {result.status === 'failed' && result.operation === 'add' && opened && isExisting(opened.project, result.source)
           && <p>Registration found after failure. Check the generated files before using this source.</p>}
         {result.output && <pre>{result.output}</pre>}
       </details>)}
       {retry.length > 0 && <button className="retry" disabled={!host || busy || Boolean(issue) || Boolean(plan)}
-        onClick={() => preview(retry)}>Preview remaining commands</button>}
+        onClick={event => preview(retry, event.currentTarget, results[0].operation)}>Preview remaining commands</button>}
     </section>}
     </>}
   </main>;

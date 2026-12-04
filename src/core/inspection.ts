@@ -9,6 +9,7 @@ export type InspectionSource = {
   name: string;
   status: InspectionStatus;
   evidence: InspectionEvidence[];
+  manifestOnly?: true;
 };
 export type ProjectInspection = { environmentId: string; sources: InspectionSource[] };
 export type InspectionFile = { path: string; text?: string };
@@ -63,7 +64,7 @@ export function inspectProject(snapshot: ProjectSnapshot, files: readonly Inspec
     return { path: file?.path ?? path, exists: Boolean(file) || path === configPath };
   };
   const sources = new Map<string, InspectionSource>();
-  function register(kind: Kind, id: string, name: string, paths: string[]) {
+  function register(kind: Kind, id: string, name: string, paths: string[], manifestOnly?: true) {
     const key = `${kind}:${normalize(id)}`;
     const existing = sources.get(key);
     const all = new Map(existing?.evidence.map(item => [item.path.toLowerCase(), item]));
@@ -77,7 +78,10 @@ export function inspectProject(snapshot: ProjectSnapshot, files: readonly Inspec
       && evidenceFiles.some(file => file.path.toLowerCase().startsWith('src/generated/models/'))
       && evidenceFiles.some(file => file.path.toLowerCase().startsWith('src/generated/services/'));
     const status = evidenceFiles.some(file => !file.exists) ? 'missing' : hasExpectedPaths ? 'present' : 'unknown';
-    sources.set(key, { kind, id: existing?.id ?? id, name: existing?.name ?? name, status, evidence: evidenceFiles });
+    sources.set(key, {
+      kind, id: existing?.id ?? id, name: existing?.name ?? name, status, evidence: evidenceFiles,
+      ...(manifestOnly || existing?.manifestOnly ? { manifestOnly: true } : {}),
+    });
   }
 
   const dataverseSchemas = files.filter(file => schemaIn(file.path.toLowerCase(), dataversePath))
@@ -121,7 +125,7 @@ export function inspectProject(snapshot: ProjectSnapshot, files: readonly Inspec
         manifestPath, `${dataversePath}/${id}${schemaSuffix}`,
         ...artifactPaths(/^shared_/i.test(id) ? '' : generatedIdentifier(id)),
       ];
-      register('api', id, id, paths);
+      register('api', id, id, paths, registered ? undefined : true);
     }
   }
 

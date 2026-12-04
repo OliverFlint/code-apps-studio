@@ -8,6 +8,12 @@ export interface Source {
   aliases?: string[];
 }
 
+export interface RegisteredSource extends Source {
+  bindingName?: string;
+  flowResourceId?: string;
+  database?: string;
+}
+
 export interface Column {
   id: string;
   name: string;
@@ -44,6 +50,9 @@ export interface Project {
   name: string;
   environmentId: string;
   existing: Record<Kind, Set<string>>;
+  registered: RegisteredSource[];
+  nativeNames: Map<string, number>;
+  refreshNames: Map<string, number>;
 }
 
 export function parseProject(snapshot: ProjectSnapshot): Project {
@@ -60,23 +69,55 @@ export function parseProject(snapshot: ProjectSnapshot): Project {
   const existing: Project['existing'] = {
     table: new Set(), api: new Set(snapshot.apiSchemas.map(normalize)), flow: new Set(),
   };
+  const registered: RegisteredSource[] = snapshot.apiSchemas
+    .map(id => ({ kind: 'api', id, name: id, bindingName: id }));
+  const nativeNames = new Map<string, number>();
+  const refreshNames = new Map<string, number>();
+  function count(map: Map<string, number>, names: string[]) {
+    for (const name of new Set(names.filter(Boolean).map(normalize))) {
+      map.set(name, (map.get(name) ?? 0) + 1);
+    }
+  }
   // Native Dataverse bindings in another database can share the same table names.
   for (const [database, reference] of Object.entries(record(config.databaseReferences))) {
-    if (!['default.cds', normalize(environmentId)].includes(normalize(database))) continue;
-    for (const item of values(record(reference).dataSources)) {
+    for (const [alias, item] of Object.entries(record(record(reference).dataSources))) {
       const table = record(item);
-      if (table.isHidden !== true && string(table.logicalName)) {
-        existing.table.add(normalize(string(table.logicalName)));
+      const id = string(table.logicalName);
+      if (normalize(id) !== 'environment_39a902ba') {
+        const names = [alias, id, string(table.entitySetName)];
+        count(nativeNames, names);
+        count(refreshNames, names);
+      }
+      if (['default.cds', normalize(environmentId)].includes(normalize(database)) && table.isHidden !== true && id) {
+        existing.table.add(normalize(id));
+        if (normalize(id) !== 'environment_39a902ba') {
+          registered.push({ kind: 'table', id, name: alias, bindingName: alias, database });
+        }
       }
     }
   }
   for (const item of values(config.connectionReferences)) {
-    const workflow = record(record(item).workflowDetails);
+    const reference = record(item);
+    const names = Array.isArray(reference.dataSources)
+      ? reference.dataSources.filter((name): name is string => typeof name === 'string') : [];
+    const datasetNames = values(reference.dataSets).flatMap(dataset => Object.keys(record(record(dataset).dataSources)));
+    for (const name of datasetNames) count(refreshNames, [name]);
+    count(refreshNames, names.filter(name => !datasetNames.includes(name)));
+    const workflow = record(reference.workflowDetails);
     for (const id of [workflow.workflowName, workflow.workflowEntityId]) {
       if (string(id)) existing.flow.add(normalize(string(id)));
     }
+    const flowResourceId = string(workflow.workflowName);
+    const id = flowResourceId || string(workflow.workflowEntityId);
+    if (id) {
+      registered.push({
+        kind: 'flow', id, name: string(workflow.workflowDisplayName) || id,
+        bindingName: names.length === 1 ? names[0] : undefined,
+        flowResourceId: guid.test(flowResourceId) ? flowResourceId : undefined,
+      });
+    }
   }
-  return { name: string(config.appDisplayName) || 'Code App', environmentId, existing };
+  return { name: string(config.appDisplayName) || 'Code App', environmentId, existing, registered, nativeNames, refreshNames };
 }
 
 export function isExisting(project: Project, source: Source) {

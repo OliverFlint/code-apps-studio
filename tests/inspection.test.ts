@@ -76,8 +76,11 @@ test('Inspector can find missing API schemas through Dataverse operation entries
   })};\n` };
   const inspection = inspectProject(project({}), [file, ...artifacts('Msdyn_ActivateWorkflow')]);
   assert.deepEqual(inspection.sources.map(source => source.id), ['msdyn_ActivateWorkflow']);
+  assert.equal(inspection.sources[0].manifestOnly, true);
   assert.equal(inspection.sources[0].status, 'missing');
   assert.deepEqual(inspection.sources[0].evidence.filter(item => !item.exists), [{ path: apiSchema, exists: false }]);
+  const withSchema = inspectProject(project({}), [...healthy, file]);
+  assert.equal(withSchema.sources.find(source => source.kind === 'api')?.manifestOnly, undefined);
 });
 
 test('Inspector lists legacy bindings whose expected generated paths cannot be determined', () => {

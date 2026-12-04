@@ -192,7 +192,7 @@ export function createPptb() {
     }
     for (const [index, command] of commands.entries()) {
       if (!await beforeEach(index)) {
-        onResult({ command, status: 'skipped', output: 'Already registered in the project.' });
+        onResult({ command, status: 'skipped', output: 'The current project state no longer requires this command.' });
         continue;
       }
       const result = await terminal.execute(session.id, command).catch(error => ({
@@ -201,7 +201,7 @@ export function createPptb() {
       const added = result.exitCode === 0;
       onResult({ command, status: added ? 'added' : 'failed', output: result.output || result.error });
       if (!added) {
-        throw new Error('The batch stopped at the failed command. The CLI may have partially updated the project. Review the terminal output and local file changes before retrying, even if the source shows as Added.');
+        throw new Error('The batch stopped at the failed command. The CLI may have partially updated the project. Review the terminal output and local file changes before retrying.');
       }
     }
   }
