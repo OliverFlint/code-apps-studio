@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createPptb, mapFlow } from '../src/adapters/pptb';
+import { commandFor, executePlan, review } from '../src/core/execution';
+import type { RunResult } from '../src/core/execution';
+import { environmentIssue, isExisting, parseProject } from '../src/core/model';
+import type { ProjectSnapshot, Source } from '../src/core/model';
+
+const flowId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const workflowId = '11111111-2222-3333-4444-555555555555';
+const environmentId = 'Default-00000000-1111-2222-3333-444444444444';
+const table: Source = { kind: 'table', id: 'account', name: 'Accounts' };
+const api: Source = { kind: 'api', id: 'contoso_Check', name: 'Check' };
+const flow: Source = { kind: 'flow', id: flowId, name: 'Send reminder' };
+const connection = { name: 'Dev', key: 'connection', environmentId };
+const snapshot = (extra = {}): ProjectSnapshot => ({
+  path: 'C:/Projects/My App',
+  config: JSON.stringify({ appDisplayName: 'Example', environmentId, ...extra }),
+  apiSchemas: [],
+});
+
+test('validates project configuration and Power Platform environment IDs', () => {
+  const project = parseProject({ ...snapshot(), config: '\uFEFF' + snapshot().config });
+  assert.equal(project.name, 'Example');
+  assert.equal(environmentIssue(project, { ...connection, environmentId: environmentId.toUpperCase() }), undefined);
+  assert.match(environmentIssue(project, null)!, /Connect/);
+  assert.match(environmentIssue(project, { ...connection, environmentId: undefined })!, /verify/);
+  assert.match(environmentIssue(project, { ...connection, environmentId: workflowId })!, /different/);
+  assert.throws(() => parseProject({ ...snapshot(), config: '{' }), /invalid JSON/);
+  assert.throws(() => parseProject(snapshot({ environmentId: null })), /environmentId/);
+  assert.throws(() => parseProject(snapshot({ appType: 'MobileApp' })), /Code App project/);
+});
+
+test('detects native bindings, generated operations and flow IDs independently of aliases', () => {
+  const project = parseProject({
+    ...snapshot({
+      databaseReferences: {
+        'default.cds': { dataSources: { Companies: { logicalName: 'Account' }, BoundOnly: { logicalName: 'contact', isHidden: true } } },
+        'other-env': { dataSources: { Case: { logicalName: 'incident' } } },
+      },
+      connectionReferences: { Flow: { workflowDetails: { workflowEntityId: workflowId } } },
+    }),
+    apiSchemas: ['CONTOSO_CHECK'],
+  });
+  assert.ok(isExisting(project, table));
+  assert.ok(isExisting(project, api));
+  assert.ok(isExisting(project, { ...flow, aliases: [workflowId] }));
+  assert.ok(!isExisting(project, { ...table, id: 'contact' }));
+  assert.ok(!isExisting(project, { ...table, id: 'incident' }));
+  assert.ok(!isExisting(project, flow));
+});
+
+test('uses the current Microsoft command for each type and rejects shell syntax', () => {
+  assert.deepEqual([table, api, flow].map(commandFor), [
+    'pa app add data-source --connector dataverse --table account',
+    'pa app add dataverse-api --api-name contoso_Check',
+    `pa app add flow --flow-id ${flowId}`,
+  ]);
+  assert.throws(() => commandFor({ ...table, id: 'account && other' }), /identifier/);
+  assert.throws(() => commandFor({ ...flow, id: 'not-a-guid' }), /identifier/);
+  const local = { ...snapshot(), apiSchemas: [api.id] };
+  assert.deepEqual(review(local, connection, [table, api, flow, table]).entries.map(entry => entry.source.kind), ['table', 'flow']);
+  assert.throws(() => review(local, connection, [api]), /at least one/);
+});
+
+test('solution flow discovery uses the CLI resource ID and requires a Power Apps trigger', () => {
+  const row = { resourceid: flowId, workflowid: workflowId, name: flow.name, statecode: 1 };
+  const data = (kind: string) => JSON.stringify({ properties: { definition: { triggers: { manual: { kind } } } } });
+  assert.deepEqual(mapFlow({ ...row, clientdata: data('PowerAppV2') }), { ...flow, detail: 'Active', aliases: [workflowId] });
+  assert.equal(mapFlow({ ...row, clientdata: data('PowerApp') })?.id, flowId);
+  assert.equal(mapFlow({ ...row, clientdata: data('Http') }), undefined);
+  assert.equal(mapFlow({ ...row, resourceid: null, clientdata: data('PowerApp') }), undefined);
+  assert.equal(mapFlow({ ...row, clientdata: '{broken' }), undefined);
+});
+
+test('confirmation rejects a changed project or connection before opening a terminal', async () => {
+  const approved = review(snapshot(), connection, [table]);
+  const run = async () => { assert.fail('Terminal should never open'); };
+  await assert.rejects(executePlan(approved, {
+    readProject: async () => snapshot({ appDisplayName: 'Changed' }),
+    connection: async () => connection,
+    run,
+  }, () => {}), /changed after preview/);
+  await assert.rejects(executePlan(approved, {
+    readProject: async () => snapshot(),
+    connection: async () => ({ ...connection, key: 'new connection' }),
+    run,
+  }, () => {}), /connection changed/);
+});
+
+test('batch rechecks state between additions and skips sources registered by earlier changes', async () => {
+  const original = snapshot();
+  let local = original;
+  const results: RunResult[] = [];
+  await executePlan(review(original, connection, [table, api, flow]), {
+    readProject: async () => local,
+    connection: async () => connection,
+    run: async (path, commands, report, beforeEach) => {
+      assert.equal(path, original.path);
+      assert.equal(await beforeEach(0), true);
+      report({ command: commands[0], status: 'added' });
+      local = { ...original, apiSchemas: [api.id] };
+      assert.equal(await beforeEach(1), false);
+      local = snapshot({ environmentId: workflowId });
+      await assert.rejects(beforeEach(2), /different environments/);
+    },
+  }, result => results.push(result));
+  assert.deepEqual(results.map(result => result.status), ['added']);
+});
+
+test('Toolbox adapter reads schemas and uses paged discovery and a sequential confirmed terminal batch', async () => {
+  const calls: string[] = [];
+  const authCommand = 'pa auth status --json --non-interactive';
+  let authOutput = '{"signedIn":false}';
+  let versionError: string | undefined;
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const schemaDirectory = 'C:/Projects/My App/.power/schemas/dataverse';
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    toolboxAPI: {
+      connections: { getConnection: async () => ({ id: 'local-connection', name: 'Dev', url: 'https://example.test' }) },
+      fileSystem: {
+        exists: async () => true,
+        readDirectory: async (path: string) => {
+          assert.equal(path, schemaDirectory);
+          return [{ name: 'contoso_Check.Schema.json', type: 'file' }, { name: 'account.Schema.json', type: 'file' }];
+        },
+        readText: async (path: string) => path.endsWith('power.config.json') ? snapshot().config
+          : JSON.stringify({ type: path.endsWith('account.Schema.json') ? 'table' : 'Microsoft.PowerApps/dataverseOperation', name: api.id }),
+      },
+      terminal: {
+        create: async (options: { cwd: string }) => {
+          assert.equal(options.cwd, snapshot().path);
+          return { id: 'terminal' };
+        },
+        execute: async (id: string, command: string) => {
+          assert.equal(id, 'terminal');
+          calls.push(command);
+          if (command === 'pa --version' && versionError) return { exitCode: 1, error: versionError };
+          if (command === authCommand) return { exitCode: 0, output: authOutput };
+          return { exitCode: command.endsWith(flowId) ? 1 : 0 };
+        },
+      },
+    },
+    dataverseAPI: {
+      execute: async (request: { operationName: string }) => {
+        assert.match(request.operationName, /EndpointAccessType'Default'/);
+        return { Detail: { EnvironmentId: environmentId } };
+      },
+      queryData: async (query: string) => query === 'customapis?$skiptoken=page2'
+        ? { value: [{ uniquename: 'contoso_Second', isfunction: true }] }
+        : { value: [{ uniquename: api.id }], '@odata.nextLink': 'https://example.test/api/data/v9.2/customapis?$skiptoken=page2' },
+    },
+  } });
+  try {
+    const host = createPptb()!;
+    assert.equal((await host.connection())?.environmentId, environmentId);
+    const local = await host.readProject(snapshot().path);
+    assert.deepEqual(local.apiSchemas, [api.id]);
+    assert.deepEqual((await host.discover('api')).map(source => source.id), [api.id, 'contoso_Second']);
+    const results: RunResult[] = [];
+    const plan = review(local, await host.connection(), [table, flow, { ...table, id: 'contact' }]);
+    assert.deepEqual(calls, []);
+    versionError = 'Shell process is not running.';
+    await assert.rejects(executePlan(plan, host, result => results.push(result)), /Shell process is not running/);
+    assert.deepEqual(calls.splice(0), ['pa --version']);
+    versionError = undefined;
+    await assert.rejects(executePlan(plan, host, result => results.push(result)), /no signed-in account/);
+    assert.deepEqual(calls.splice(0), ['pa --version', authCommand]);
+    assert.equal(results.length, 0);
+    authOutput = `C:\\Projects>${authCommand}\r\n{"signedIn":true}\r\n`;
+    await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped/);
+    assert.deepEqual(calls, ['pa --version', authCommand, commandFor(table), commandFor(flow)]);
+    assert.deepEqual(results.map(result => result.status), ['added', 'failed']);
+  } finally {
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});

@@ -1,0 +1,44 @@
+# Code Apps Studio
+
+Power Platform Toolbox tool for adding data sources to an existing Power Apps Code Apps project. Data Source Explorer is the first module.
+
+## Run locally
+
+Requires Node.js 22.12 or later, Power Platform Toolbox Desktop 1.2.7 or later, a Dataverse connection, and an existing project containing `power.config.json`. The command runner uses the globally available Microsoft Power Apps CLI (`pa`). The scaffold was checked against CLI 1.4.2 and Toolbox SDK 1.2.8.
+
+```sh
+npm ci
+npm test
+npm run build
+```
+
+In Toolbox, enable **Show Debug Setting** in Settings. Open **Debug / Install by Package**, browse to this tool's root folder, and load it. Assign the primary Dataverse connection. If needed, install the CLI and sign in from a terminal that uses the same local account as Toolbox.
+
+```sh
+npm install -g @microsoft/power-apps-cli@1.4.2
+pa auth login
+pa auth status
+```
+
+Open the Code Apps project folder, browse the three catalogues, and select sources across them. **Columns** opens a table's metadata. **Preview commands** shows the project path and exact commands. **Confirm and run** checks CLI availability and cached sign-in in the Toolbox terminal before starting the batch. Preview remains available when the host exposes file access and Dataverse but lacks terminal execution.
+
+## How it works
+
+- `src/core` parses the project, compares Power Platform environment IDs, detects existing bindings, builds allowlisted commands, and rechecks project and connection state before execution.
+- `src/adapters/pptb.ts` uses the Toolbox SDK for folder selection, file reads, Dataverse metadata and queries, and terminal execution.
+- `src/ui` contains the React explorer. Selection persists across source types. The batch stops on the first failed command, preserves earlier successes, and rereads the project afterward.
+- `tests` covers registration detection, environment checks, CLI command construction, stale previews, flow eligibility, pagination and partial execution with a mocked Toolbox host.
+
+Existing-source detection uses native Dataverse entries under `databaseReferences`, generated Dataverse operation schemas in `.power/schemas/dataverse`, and workflow IDs under `connectionReferences`. A hidden binding generated for an operation does not count as an explicitly added table. Flow discovery uses Dataverse cloud workflow records and the same Power Apps trigger and resource-ID rules as the checked Microsoft CLI. Custom API discovery includes public custom operations. The CLI independently enforces the signed-in user's permissions and generates the files.
+
+This private scaffold uses the local Debug loader. A marketplace package would require owner, licensing, and repository metadata.
+
+An authenticated smoke test in Toolbox Insider 1.2.9 with `pa` 1.4.2 verified discovery, environment matching and mismatch blocking, duplicate detection, and a mixed table, Custom API, and flow batch against a disposable project in a development environment. Preview left the project files untouched, and all three additions appeared as registered after reload. Batch failure and stop-on-error behavior are covered by the mocked adapter test.
+
+## References
+
+- [Toolbox development guide](https://docs.powerplatformtoolbox.com/tool-development)
+- [Toolbox API reference](https://docs.powerplatformtoolbox.com/tool-development/api-reference)
+- [Toolbox local installation](https://docs.powerplatformtoolbox.com/tool-installation)
+- [Microsoft Power Apps CLI command reference](https://learn.microsoft.com/en-us/power-apps/developer/code-apps/reference/cli)
+- [Microsoft flow requirements for Code Apps](https://learn.microsoft.com/en-us/power-apps/developer/code-apps/how-to/add-flows)

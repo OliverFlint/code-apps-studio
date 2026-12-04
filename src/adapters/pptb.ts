@@ -1,0 +1,195 @@
+import { guid, identifier, record, string, values } from '../core/model';
+import type { Column, Connection, Kind, ProjectSnapshot, Source } from '../core/model';
+import type { RunResult } from '../core/execution';
+
+const target = 'primary';
+const sorted = <T extends { name: string }>(rows: T[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
+const label = (value: unknown) => {
+  const metadata = record(value);
+  const first = Array.isArray(metadata.LocalizedLabels) ? metadata.LocalizedLabels[0] : undefined;
+  return string(record(metadata.UserLocalizedLabel).Label) || string(record(first).Label);
+};
+
+export function explain(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function mapFlow(row: Record<string, unknown>): Source | undefined {
+  const id = string(row.resourceid);
+  if (!guid.test(id)) return;
+  let definition: unknown;
+  try {
+    definition = JSON.parse(string(row.clientdata));
+  } catch {
+    return;
+  }
+  const properties = record(record(definition).properties);
+  const triggers = values(record(properties.definition).triggers);
+  if (!triggers.some(trigger => ['PowerApp', 'PowerAppV2'].includes(string(record(trigger).kind)))) return;
+  return {
+    kind: 'flow', id, name: string(row.name) || id, detail: row.statecode === 1 ? 'Active' : 'Inactive',
+    aliases: [string(row.workflowid), string(row.workflowidunique)].filter(Boolean),
+  };
+}
+
+export function createPptb() {
+  const toolbox = window.toolboxAPI;
+  const dataverse = window.dataverseAPI;
+  if (!toolbox || !dataverse) return null;
+  const fileSystem = toolbox.fileSystem;
+  const terminal = toolbox.terminal;
+
+  async function connection(): Promise<Connection | null> {
+    const current = await toolbox.connections.getConnection(target);
+    if (!current) return null;
+    const context: Connection = { key: JSON.stringify([current.id, current.url]), name: current.name };
+    try {
+      // Pass the enum literal directly. Toolbox normally serializes function strings as quoted values.
+      const organization = await dataverse.execute({
+        operationType: 'function',
+        operationName: "RetrieveCurrentOrganization(AccessType=Microsoft.Dynamics.CRM.EndpointAccessType'Default')",
+      }, target);
+      const latest = await toolbox.connections.getConnection(target);
+      if (!latest || latest.id !== current.id || latest.url !== current.url) {
+        throw new Error('The Toolbox connection changed. Reload to verify the new connection.');
+      }
+      context.environmentId = string(record(organization.Detail).EnvironmentId) || undefined;
+    } catch (error) {
+      context.issue = `Could not verify the Toolbox environment. ${explain(error)}`;
+    }
+    return context;
+  }
+
+  async function readProject(path: string): Promise<ProjectSnapshot> {
+    const root = path.replace(/[\\/]+$/, '');
+    const configFile = `${root}/power.config.json`;
+    if (!await fileSystem.exists(configFile)) throw new Error('The folder must contain power.config.json.');
+    const schemaDir = `${root}/.power/schemas/dataverse`;
+    const config = await fileSystem.readText(configFile);
+    const apiSchemas: string[] = [];
+    if (await fileSystem.exists(schemaDir)) {
+      const files = await fileSystem.readDirectory(schemaDir);
+      for (const file of files) {
+        if (file.type !== 'file' || !/^[a-z_][a-z0-9_]*\.Schema\.json$/i.test(file.name)) continue;
+        const raw = await fileSystem.readText(`${schemaDir}/${file.name}`);
+        let schema: Record<string, unknown>;
+        try {
+          schema = record(JSON.parse(raw.replace(/^\uFEFF/, '')));
+        } catch {
+          throw new Error(`Invalid generated Dataverse schema: ${file.name}`);
+        }
+        if (schema.type === 'Microsoft.PowerApps/dataverseOperation') {
+          apiSchemas.push(string(schema.name) || file.name.replace(/\.Schema\.json$/i, ''));
+        }
+      }
+    }
+    return { path, config, apiSchemas: apiSchemas.sort() };
+  }
+
+  async function queryAll(query: string) {
+    const rows: Record<string, unknown>[] = [];
+    const seen = new Set<string>();
+    const entitySet = query.split('?')[0];
+    while (query) {
+      if (seen.has(query)) throw new Error('Dataverse returned a repeated page link.');
+      seen.add(query);
+      const result = await dataverse.queryData(query, target);
+      rows.push(...result.value);
+      const next = string(record(result)['@odata.nextLink']);
+      if (!next) break;
+      const url = new URL(next, 'https://dataverse.invalid');
+      if (url.pathname.split('/').pop() !== entitySet) throw new Error('Dataverse returned an unexpected page link.');
+      query = `${entitySet}${url.search}`;
+    }
+    return rows;
+  }
+
+  async function discover(kind: Kind): Promise<Source[]> {
+    if (kind === 'table') {
+      const result = await dataverse.getAllEntitiesMetadata(['LogicalName', 'DisplayName', 'EntitySetName'], target);
+      return sorted(result.value.filter(row => identifier.test(row.LogicalName) && string(row.EntitySetName))
+        .map(row => ({ kind, id: row.LogicalName, name: label(row.DisplayName) || row.LogicalName, detail: string(row.EntitySetName) })));
+    }
+    if (kind === 'api') {
+      const rows = await queryAll('customapis?$select=uniquename,name,isfunction,boundentitylogicalname&$filter=isprivate%20eq%20false');
+      return sorted(rows.flatMap(row => {
+        const id = string(row.uniquename);
+        return identifier.test(id) ? [{
+          kind, id, name: string(row.name) || id,
+          detail: [row.isfunction ? 'Function' : 'Action', string(row.boundentitylogicalname)].filter(Boolean).join(' · '),
+        }] : [];
+      }));
+    }
+    // Mirrors the CLI's solution-aware cloud flow discovery and uses its resource ID.
+    const rows = await queryAll('workflows?$select=workflowid,workflowidunique,name,clientdata,resourceid,statecode&$filter=category%20eq%205');
+    return sorted(rows.flatMap(row => {
+      const flow = mapFlow(row);
+      return flow ? [flow] : [];
+    }));
+  }
+
+  async function columns(table: string): Promise<Column[]> {
+    if (!identifier.test(table)) throw new Error('Invalid table logical name.');
+    const result = await dataverse.getEntityRelatedMetadata(table, 'Attributes', ['LogicalName', 'DisplayName', 'AttributeType', 'AttributeTypeName'], target);
+    return sorted(result.value.map(row => {
+      const id = string(row.LogicalName);
+      return { id, name: label(row.DisplayName) || id, type: string(record(row.AttributeTypeName).Value) || string(row.AttributeType) };
+    }).filter(row => row.id));
+  }
+
+  async function run(path: string, commands: readonly string[], onResult: (result: RunResult) => void,
+    beforeEach: (index: number) => Promise<boolean>) {
+    if (!terminal?.create || !terminal.execute) throw new Error('This Toolbox host cannot run terminal commands. Use the command preview in a local terminal.');
+    const session = await terminal.create({
+      name: 'Code Apps Studio', cwd: path, env: { PA_CLI_WORKING_DIRECTORY: path }, visible: true,
+    });
+    const version = await terminal.execute(session.id, 'pa --version');
+    if (version.exitCode !== 0) {
+      const detail = version.error || version.output?.trim();
+      throw new Error(`Toolbox could not run pa --version (exit code ${version.exitCode}). Check the Toolbox terminal and its command path.${detail ? ` ${detail}` : ''}`);
+    }
+    const auth = await terminal.execute(session.id, 'pa auth status --json --non-interactive');
+    if (auth.exitCode !== 0) {
+      throw new Error(`Power Apps CLI authentication check failed (exit code ${auth.exitCode}). Review the Toolbox terminal output.`);
+    }
+    // Windows cmd can echo the command before the CLI's JSON.
+    const output = auth.output ?? '';
+    let signedIn: unknown;
+    try {
+      signedIn = record(JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1))).signedIn;
+    } catch {
+      throw new Error('Could not read Power Apps CLI authentication status. Review the Toolbox terminal output.');
+    }
+    if (signedIn !== true) {
+      throw new Error(signedIn === false
+        ? 'Power Apps CLI has no signed-in account. Run pa auth login as the same Windows user, then retry.'
+        : 'Could not verify Power Apps CLI authentication status. Review the Toolbox terminal output.');
+    }
+    for (const [index, command] of commands.entries()) {
+      if (!await beforeEach(index)) {
+        onResult({ command, status: 'skipped', output: 'Already registered in the project.' });
+        continue;
+      }
+      const result = await terminal.execute(session.id, command);
+      const added = result.exitCode === 0;
+      onResult({ command, status: added ? 'added' : 'failed', output: result.output || result.error });
+      if (!added) throw new Error('The batch stopped at the failed command. Review the terminal output and reload before retrying.');
+    }
+  }
+
+  return {
+    canChoose: typeof fileSystem?.selectPath === 'function',
+    canRun: typeof terminal?.create === 'function' && typeof terminal.execute === 'function',
+    choose: () => fileSystem.selectPath({ type: 'folder', title: 'Open an existing Code Apps project' }),
+    readProject, connection, discover, columns, run,
+    subscribe(callback: () => void) {
+      const handler = (_event: unknown, payload: ToolBoxAPI.ToolBoxEventPayload) => {
+        if (payload.event.startsWith('connection:') && !record(payload.data).tokenRefreshed) callback();
+      };
+      toolbox.events.on(handler);
+      return () => toolbox.events.off(handler);
+    },
+  };
+}
+
+export type Pptb = NonNullable<ReturnType<typeof createPptb>>;

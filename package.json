@@ -1,0 +1,47 @@
+{
+  "name": "code-apps-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "displayName": "Code Apps Studio",
+  "description": "Explore and add data sources to existing Power Apps Code Apps projects.",
+  "author": "Code Apps Studio contributors",
+  "main": "index.html",
+  "icon": "studio.svg",
+  "features": {
+    "minAPI": "1.2.7",
+    "multiConnection": "none"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "keywords": [
+    "powerplatform",
+    "dataverse",
+    "toolbox"
+  ],
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@pptb/types": "1.2.8",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0"
+  },
+  "overrides": {
+    "tar": "^8.1.2"
+  }
+}
