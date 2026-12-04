@@ -2,6 +2,8 @@
 
 Power Platform Toolbox tool for adding and inspecting data sources in an existing Power Apps Code Apps project.
 
+See the [changelog](CHANGELOG.md) for release history and upcoming changes.
+
 ## Run locally
 
 Requires Node.js 22.12 or later, Power Platform Toolbox Desktop 1.2.7 or later, a Dataverse connection, and an existing project containing `power.config.json`. The command runner uses the globally available Microsoft Power Apps CLI (`pa`). The scaffold was checked against CLI 1.4.2 and Toolbox SDK 1.2.8.
