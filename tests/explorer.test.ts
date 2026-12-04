@@ -171,7 +171,12 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
   const authCommand = 'pa auth status --json --non-interactive';
   let authOutput = '{"signedIn":false}';
   let versionError: string | undefined;
+  let versionOutput = '1.4.2';
+  let versionExitCode = 1;
+  let closedChecks = 0;
   let terminalRejects = false;
+  let configExists = true;
+  let brokenSchema = false;
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const schemaDirectory = 'C:/Projects/My App/.power/schemas/dataverse';
   const modelDirectory = 'C:/Projects/My App/src/generated/models';
@@ -179,7 +184,8 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     toolboxAPI: {
       connections: { getConnection: async () => ({ id: 'local-connection', name: 'Dev', url: 'https://example.test' }) },
       fileSystem: {
-        exists: async (path: string) => path === schemaDirectory || path === modelDirectory || path.endsWith('/power.config.json'),
+        exists: async (path: string) => path === schemaDirectory || path === modelDirectory
+          || (configExists && path.endsWith('/power.config.json')),
         readDirectory: async (path: string) => {
           if (path === modelDirectory) return [{ name: 'AccountModel.ts', type: 'file' }];
           assert.equal(path, schemaDirectory);
@@ -187,20 +193,30 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
             { name: 'blocked.Schema.json', type: 'directory' }, { name: '../outside.Schema.json', type: 'file' }];
         },
         readText: async (path: string) => path.endsWith('power.config.json') ? snapshot().config
+          : brokenSchema ? '{'
           : JSON.stringify({ type: path.endsWith('account.Schema.json') ? 'table' : 'Microsoft.PowerApps/dataverseOperation', name: api.id }),
       },
       terminal: {
-        create: async (options: { cwd: string }) => {
+        create: async (options: { cwd: string; env: Record<string, string>; visible: boolean }) => {
+          if (!options.visible) return { id: 'cli-check' };
           assert.equal(options.cwd, snapshot().path);
+          assert.equal(options.env.PA_CLI_ENVIRONMENT_ID, environmentId);
+          assert.equal(options.env.PA_CLI_ORG_URL, 'https://example.test');
           return { id: 'terminal' };
         },
         execute: async (id: string, command: string) => {
-          assert.equal(id, 'terminal');
+          if (id === 'cli-check') assert.ok(['pa --version', authCommand].includes(command));
+          else assert.equal(id, 'terminal');
           calls.push(command);
-          if (command === 'pa --version' && versionError) return { exitCode: 1, error: versionError };
+          if (command === 'pa --version') return versionError
+            ? { exitCode: versionExitCode, error: versionError } : { exitCode: 0, output: versionOutput };
           if (command === authCommand) return { exitCode: 0, output: authOutput };
           if (terminalRejects && command.endsWith(flowId)) throw new Error('Terminal disconnected');
           return { exitCode: command.endsWith(flowId) ? 1 : 0 };
+        },
+        close: async (id: string) => {
+          assert.equal(id, 'cli-check');
+          closedChecks++;
         },
       },
     },
@@ -216,7 +232,34 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
   } });
   try {
     const host = createPptb()!;
+    await assert.rejects(host.checkCli(), { message: /no signed-in account/, command: 'pa auth login' });
+    authOutput = '{"signedIn":true}';
+    assert.deepEqual(await host.checkCli(), { version: '1.4.2', supported: true });
+    authOutput = '{"signedIn":false}';
+    versionOutput = '1.4.1';
+    assert.deepEqual(await host.checkCli(), { version: '1.4.1', supported: false });
+    versionOutput = '1.4.2';
+    versionError = 'Command not found';
+    versionExitCode = 9009;
+    await assert.rejects(host.checkCli(), {
+      message: /not found on the Toolbox terminal PATH/,
+      command: 'npm install --global @microsoft/power-apps-cli',
+    });
+    versionError = undefined;
+    versionExitCode = 1;
+    assert.equal(closedChecks, 4);
+    assert.deepEqual(calls.splice(0), [
+      'pa --version', authCommand, 'pa --version', authCommand, 'pa --version', 'pa --version',
+    ]);
     assert.equal((await host.connection())?.environmentId, environmentId);
+    configExists = false;
+    await assert.rejects(host.readProjectConfig(snapshot().path), /must contain power.config.json/);
+    configExists = true;
+    brokenSchema = true;
+    const config = await host.readProjectConfig(snapshot().path);
+    assert.equal(parseProject({ path: snapshot().path, config, apiSchemas: [] }).environmentId, environmentId);
+    await assert.rejects(host.readProject(snapshot().path, config), /Invalid generated Dataverse schema/);
+    brokenSchema = false;
     const local = await host.readProject(snapshot().path);
     assert.deepEqual(local.apiSchemas, [api.id]);
     const inventory = await host.readInspectionFiles(snapshot().path);
@@ -234,9 +277,13 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     await assert.rejects(executePlan(plan, host, result => results.push(result)), /Shell process is not running/);
     assert.deepEqual(calls.splice(0), ['pa --version']);
     versionError = undefined;
+    versionOutput = '1.4.1';
+    await assert.rejects(executePlan(plan, host, result => results.push(result)), /1\.4\.2 or later/);
+    assert.deepEqual(calls.splice(0), ['pa --version']);
+    versionOutput = 'C:\\Projects>pa --version\r\n1.4.2\r\n';
     await assert.rejects(executePlan(plan, host, result => results.push(result)), /no signed-in account/);
     assert.deepEqual(calls.splice(0), ['pa --version', authCommand]);
-    assert.deepEqual(results.splice(0).map(result => result.status), Array(6).fill('not-run'));
+    assert.deepEqual(results.splice(0).map(result => result.status), Array(9).fill('not-run'));
     authOutput = `C:\\Projects>${authCommand}\r\n{"signedIn":true}\r\n`;
     await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped.*partially updated/);
     assert.deepEqual(calls, ['pa --version', authCommand, commandFor(table), commandFor(flow)]);

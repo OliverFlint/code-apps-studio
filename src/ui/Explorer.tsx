@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { explain } from '../adapters/pptb';
+import { CliActionRequiredError, explain } from '../adapters/pptb';
 import type { Pptb } from '../adapters/pptb';
 import { environmentIssue, isExisting, normalize, parseProject, sourceKey } from '../core/model';
 import type { Column, Connection, Kind, Project, ProjectSnapshot, Source } from '../core/model';
 import { canSelect, executePlan, review } from '../core/execution';
 import type { CommandOutcome, Operation, Plan } from '../core/execution';
-import { inspectProject } from '../core/inspection';
+import { inspectCodeAppsDependencies, inspectProject } from '../core/inspection';
 import type { ProjectInspection } from '../core/inspection';
-import { ProjectInspector } from './ProjectInspector';
+import { CliCommandInstructions, ProjectInspector } from './ProjectInspector';
 
 const kinds: Record<Kind, string> = { table: 'Tables', api: 'Custom APIs', flow: 'Cloud flows' };
 const hints: Record<Kind, string> = {
@@ -30,8 +30,16 @@ const cataloguePageSize = 75;
 export function Explorer({ host }: { host: Pptb | null }) {
   const [module, setModule] = useState<'explorer' | 'inspector'>('explorer');
   const [opened, setOpened] = useState<OpenProject>();
+  const [folder, setFolder] = useState<{
+    path: string; project?: Pick<Project, 'name' | 'environmentId'>; configError?: string; inventoryError?: string;
+  }>();
   const [inspection, setInspection] = useState<{
     snapshot: ProjectSnapshot; result?: ProjectInspection; error?: string;
+  }>();
+  const [dependencies, setDependencies] = useState<{
+    folder: NonNullable<typeof folder>;
+    result?: ReturnType<typeof inspectCodeAppsDependencies>;
+    error?: string;
   }>();
   const [connection, setConnection] = useState<Connection | null>(null);
   const [kind, setKind] = useState<Kind>('table');
@@ -48,6 +56,9 @@ export function Explorer({ host }: { host: Pptb | null }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [cliCheckRevision, setCliCheckRevision] = useState(0);
+  const [cliStatus, setCliStatus] = useState<{ message: string; command?: string }>();
+  const [checkingCli, setCheckingCli] = useState(false);
   const [plan, setPlan] = useState<Plan>();
   const [results, setResults] = useState<CommandOutcome[]>([]);
   const [failures, setFailures] = useState<Record<string, CommandOutcome>>({});
@@ -61,6 +72,33 @@ export function Explorer({ host }: { host: Pptb | null }) {
   const columnsClose = useRef<HTMLButtonElement>(null);
   const sourceFilter = useRef<HTMLInputElement>(null);
   const restoreColumnsFocus = useRef(false);
+
+  useEffect(() => {
+    if (!host?.canCheckCli) return;
+    let current = true;
+    setCheckingCli(true);
+    void host.checkCli().then(() => {
+      if (current) setCliStatus(undefined);
+    }, error => {
+      if (current) setCliStatus({
+        message: explain(error),
+        command: error instanceof CliActionRequiredError ? error.command : undefined,
+      });
+    }).finally(() => {
+      if (current) setCheckingCli(false);
+    });
+    return () => { current = false; };
+  }, [host, cliCheckRevision]);
+
+  async function copyCommands(commands: string[]) {
+    if (!host) return;
+    try {
+      await host.copy(commands.join('\n'));
+      setMessage(commands.length === 1 ? 'Command copied.' : 'Commands copied.');
+    } catch (error) {
+      setMessage(`Could not copy commands. ${explain(error)}`);
+    }
+  }
 
   useEffect(() => {
     if (plan) {
@@ -84,6 +122,17 @@ export function Explorer({ host }: { host: Pptb | null }) {
   }, [inspected]);
 
   const projectSnapshot = opened?.snapshot;
+  useEffect(() => {
+    if (module !== 'inspector' || !host || !folder || busy) return;
+    let current = true;
+    void host.readProjectPackage(folder.path).then(inspectCodeAppsDependencies).then(result => {
+      if (current) setDependencies({ folder, result });
+    }, error => {
+      if (current) setDependencies({ folder, error: explain(error) });
+    });
+    return () => { current = false; };
+  }, [module, host, folder, busy]);
+
   useEffect(() => {
     if (module !== 'inspector' || !host || !projectSnapshot) return;
     let current = true;
@@ -192,8 +241,25 @@ export function Explorer({ host }: { host: Pptb | null }) {
   const currentInspection = inspection?.snapshot === projectSnapshot ? inspection : undefined;
 
   async function loadProject(path: string) {
-    const snapshot = await host!.readProject(path);
-    setOpened({ snapshot, project: parseProject(snapshot) });
+    setOpened(undefined);
+    setFolder({ path });
+    let config: string;
+    let project: Project;
+    try {
+      config = await host!.readProjectConfig(path);
+      project = parseProject({ path, config, apiSchemas: [] });
+    } catch (error) {
+      setFolder({ path, configError: explain(error) });
+      throw error;
+    }
+    try {
+      const snapshot = await host!.readProject(path, config);
+      setOpened({ snapshot, project: parseProject(snapshot) });
+      setFolder({ path, project });
+    } catch (error) {
+      setFolder({ path, project, inventoryError: explain(error) });
+      throw error;
+    }
   }
 
   async function openProject() {
@@ -204,11 +270,11 @@ export function Explorer({ host }: { host: Pptb | null }) {
     try {
       const path = await host.choose();
       if (!path) return;
-      await loadProject(path);
       setSelected({});
       setPlan(undefined);
       setResults([]);
       setFailures({});
+      await loadProject(path);
       setConnection(await host.connection());
     } catch (error) {
       setMessage(explain(error));
@@ -231,10 +297,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
     setInspected(undefined);
     setSources([]);
     try {
-      if (opened) {
-        setOpened(undefined);
-        await loadProject(opened.snapshot.path);
-      }
+      if (folder) await loadProject(folder.path);
     } catch (error) {
       setMessage(explain(error));
     } finally {
@@ -298,11 +361,12 @@ export function Explorer({ host }: { host: Pptb | null }) {
           });
         }
       });
+      setCliStatus(undefined);
       setMessage('Batch complete.');
     } catch (error) {
-      setMessage(explain(error));
+      if (error instanceof CliActionRequiredError) setCliStatus({ message: error.message, command: error.command });
+      else setMessage(explain(error));
     } finally {
-      setOpened(undefined);
       try { await loadProject(plan.snapshot.path); }
       catch (error) { setMessage(current => [current, explain(error)].filter(Boolean).join(' ')); }
       setSelected({});
@@ -330,24 +394,35 @@ export function Explorer({ host }: { host: Pptb | null }) {
     <section className="project" aria-label="Code Apps project">
       <div>
         <span className="eyebrow">PROJECT</span>
-        <h2>{opened?.project.name ?? 'Open a Code Apps project'}</h2>
-        <p className="path">{opened?.snapshot.path ?? 'Choose the folder that contains power.config.json.'}</p>
+        <h2>{folder?.project?.name ?? (folder ? 'Selected folder' : 'Open a Code Apps project')}</h2>
+        <p className="path">{folder?.path ?? 'Choose the folder that contains power.config.json.'}</p>
       </div>
       <div className="actions">
         {host && <button disabled={busy || Boolean(plan)} onClick={() => void reload()}>Reload</button>}
         <button className="primary" disabled={!host?.canChoose || busy || Boolean(plan)} onClick={() => void openProject()}>
-          {opened ? 'Change folder' : 'Open folder'}
+          {folder ? 'Change folder' : 'Open folder'}
         </button>
       </div>
     </section>
 
     {!host && <p className="notice">Load this tool in Power Platform Toolbox to access local project folders and Dataverse.</p>}
     {host && !host.canChoose && <p className="notice">Folder selection is unavailable in this Toolbox host.</p>}
-    {message && <p role="status" className="notice">{message}</p>}
+    {cliStatus && module === 'explorer' && <div role="status" className="notice">
+      <p>{cliStatus.message}</p>
+      {cliStatus.command && <CliCommandInstructions command={cliStatus.command} />}
+    </div>}
+    {message && (module === 'explorer' || (message !== folder?.configError && message !== folder?.inventoryError))
+      && <p role="status" className="notice">{message}</p>}
 
     {module === 'inspector' ? <ProjectInspector
-      inspection={currentInspection?.result} error={currentInspection?.error ?? ''}
-      loading={Boolean(projectSnapshot && !currentInspection)} projectPath={projectSnapshot?.path}
+      inspection={currentInspection?.result} error={folder?.inventoryError ?? currentInspection?.error ?? ''}
+      loading={busy || Boolean(projectSnapshot && !currentInspection)} projectPath={folder?.path}
+      projectEnvironmentId={folder?.project?.environmentId} configError={folder?.configError} connection={connection}
+      dependencies={dependencies?.folder === folder ? dependencies?.result : undefined}
+      dependencyError={dependencies?.folder === folder ? dependencies?.error : undefined}
+      cliStatus={cliStatus?.message} cliCommand={cliStatus?.command}
+      checkingCli={checkingCli}
+      recheckCli={host?.canCheckCli ? () => setCliCheckRevision(value => value + 1) : undefined}
     /> : <>
     <section className="explorer" aria-labelledby="explorer-title">
       <div className="explorer-heading">
@@ -468,7 +543,9 @@ export function Explorer({ host }: { host: Pptb | null }) {
       <h2 ref={reviewTitle} tabIndex={-1} id="review-title">
         Review {plan.entries.length} {plan.entries.length === 1 ? 'command' : 'commands'}
       </h2>
-      <p>Run in <code>{plan.snapshot.path}</code>. The Microsoft CLI updates the local project and generates its data source files.</p>
+      <p>Run in <code>{plan.snapshot.path}</code> against <strong>{plan.connection.name}</strong>{' '}
+        (<code>{plan.connection.environmentId}</code>).</p>
+      <p>The Microsoft CLI updates local project files without automatic rollback. Commit or back up your changes before running.</p>
       {plan.operation === 'remove' && <p className="notice warning">
         Removal deletes these registrations and their generated files from the project. Code that imports them may need updating.
       </p>}
@@ -476,10 +553,12 @@ export function Explorer({ host }: { host: Pptb | null }) {
         {plan.entries.map(({ source, command }) => <li key={sourceKey(source)}>
           <strong>{source.name}</strong> <span className="detail">· {kindLabels[source.kind][0]}</span>
           <pre>{command}</pre>
+          <button onClick={() => void copyCommands([command])} aria-label={`Copy command for ${source.name}`}>Copy command</button>
         </li>)}
       </ol>
       {!host?.canRun && <p>Copy these commands and run them from the project folder. This Toolbox host does not support terminal execution.</p>}
       <div className="actions">
+        <button onClick={() => void copyCommands(plan.entries.map(entry => entry.command))}>Copy all commands</button>
         <button onClick={() => {
           focusAfterReview.current = 'trigger';
           setPlan(undefined);

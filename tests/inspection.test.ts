@@ -1,12 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectProject } from '../src/core/inspection';
+import { inspectCodeAppsDependencies, inspectProject } from '../src/core/inspection';
 import type { InspectionFile } from '../src/core/inspection';
 
 const accountSchema = '.power/schemas/dataverse/accounts.Schema.json';
 const apiSchema = '.power/schemas/dataverse/msdyn_ActivateWorkflow.Schema.json';
 const flowSchema = '.power/schemas/logicflows/TransformationStatusTrackingFlow.Schema.json';
 const manifest = '.power/schemas/appschemas/dataSourcesInfo.ts';
+
+test('reports declared Code Apps packages without interpreting npm specifiers as installed versions', () => {
+  assert.deepEqual(inspectCodeAppsDependencies('\uFEFF' + JSON.stringify({
+    dependencies: { '@microsoft/power-apps': '^1.2.2', react: '^19' },
+    devDependencies: { '@microsoft/power-apps-cli': 'file:../cli' },
+    peerDependencies: { '@microsoft/power-apps': null },
+  })), [
+    { name: '@microsoft/power-apps', section: 'dependencies', specifier: '^1.2.2' },
+    { name: '@microsoft/power-apps-cli', section: 'devDependencies', specifier: 'file:../cli' },
+    { name: '@microsoft/power-apps', section: 'peerDependencies', specifier: '' },
+  ]);
+  assert.deepEqual(inspectCodeAppsDependencies('{}'), []);
+  assert.throws(() => inspectCodeAppsDependencies('{'), /invalid JSON/);
+  assert.throws(() => inspectCodeAppsDependencies('[]'), /JSON object/);
+  assert.throws(() => inspectCodeAppsDependencies('{"dependencies":[]}'), /dependencies field/);
+});
 
 function project(config: Record<string, unknown>) {
   return { path: 'C:/Disposable', config: JSON.stringify({ environmentId: 'dev', ...config }), apiSchemas: [] };

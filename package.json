@@ -1,16 +1,32 @@
 {
   "name": "code-apps-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "displayName": "Code Apps Studio",
-  "description": "Explore and add data sources to existing Power Apps Code Apps projects.",
+  "description": "Discover, inspect, and maintain data sources in existing Power Apps Code Apps projects.",
   "author": "Code Apps Studio contributors",
+  "contributors": [
+    {
+      "name": "Oliver Flint",
+      "url": "https://github.com/OliverFlint"
+    }
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/OliverFlint/code-apps-studio.git"
+  },
   "main": "index.html",
   "icon": "studio.svg",
+  "configurations": {
+    "repository": "https://github.com/OliverFlint/code-apps-studio",
+    "website": "https://github.com/OliverFlint/code-apps-studio",
+    "readmeUrl": "https://raw.githubusercontent.com/OliverFlint/code-apps-studio/master/README.md"
+  },
   "features": {
     "minAPI": "1.2.7",
-    "multiConnection": "none"
+    "connections": 1
   },
   "engines": {
     "node": ">=22.12.0"
@@ -26,7 +42,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "validate": "pptb-validate"
   },
   "dependencies": {
     "react": "^19.2.0",

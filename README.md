@@ -1,8 +1,8 @@
 # Code Apps Studio
 
-Power Platform Toolbox tool for adding and inspecting data sources in an existing Power Apps Code Apps project.
+Power Platform Toolbox tool for discovering, inspecting, adding, refreshing, and removing data sources in an existing Power Apps Code Apps project.
 
-See the [changelog](CHANGELOG.md) for release history and upcoming changes.
+See the [changelog](CHANGELOG.md) for release history, the [development plan](docs/development-plan.md) for the next milestone, and the [roadmap](docs/roadmap.md) for future versions.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ pa auth login
 pa auth status
 ```
 
-Open the Code Apps project folder, browse the three catalogues, and select sources across them. **Columns** opens a table's metadata. **Preview commands** shows the project path and exact commands. **Confirm and run** checks CLI availability and cached sign-in in the Toolbox terminal before starting the batch. Preview remains available when the host exposes file access and Dataverse but lacks terminal execution.
+Open the Code Apps project folder, browse the three catalogues, and select sources across them. **Columns** opens a table's metadata. **Preview commands** shows the project path, target environment, and exact commands, with options to copy them individually or together. **Confirm and run** checks for CLI 1.4.2 or later and cached sign-in, and sets the verified Toolbox environment ID and organization URL in the terminal session. Preview remains available when the host exposes file access and Dataverse but lacks terminal execution.
 
 Large catalogues show 75 sources per page. Search covers the full catalogue, and selection persists across pages.
 
@@ -30,7 +30,11 @@ Choose **Refresh** or **Remove** in Data Source Explorer to work with sources al
 
 Open **Project Inspector** to see the project environment, registered tables, Custom APIs, and flows, and the local files behind each entry. Each registration shows **Expected files present**, **Files missing**, or **Unable to verify** when local metadata cannot identify all expected paths. **Show issues only** displays sources with missing files or incomplete evidence. The inspector checks file presence without running the CLI.
 
+The **Project readiness** summary checks `power.config.json`, compares the project and Toolbox environments, and summarizes the registered source files. It reads `package.json` to show the declared Power Apps SDK and any project-local CLI dependency, including their version specifiers. Configuration and environment findings remain visible when the source inventory is unavailable. After fixing a file, use **Reload** to check the same folder again.
+
 ## How it works
+
+Code Apps Studio checks CLI availability and sign-in when it opens. If Toolbox cannot find `pa`, Studio shows the install command. If the CLI is signed out, Studio shows `pa auth login`. Use **Recheck Power Apps CLI** in Project Inspector after resolving either issue. The command runner checks the 1.4.2 minimum and sign-in again before executing a batch.
 
 - `src/core` parses the project, compares Power Platform environment IDs, detects existing bindings, builds allowlisted commands, and rechecks project and connection state before execution.
 - `src/adapters/pptb.ts` uses the Toolbox SDK for folder selection, file reads, Dataverse metadata and queries, and terminal execution.
@@ -39,7 +43,7 @@ Open **Project Inspector** to see the project environment, registered tables, Cu
 
 Existing-source detection uses native Dataverse entries under `databaseReferences`, generated Dataverse operation schemas in `.power/schemas/dataverse`, and workflow IDs under `connectionReferences`. A hidden binding generated for an operation does not count as an explicitly added table. Flow discovery uses Dataverse cloud workflow records and the same Power Apps trigger and resource-ID rules as the checked Microsoft CLI. Custom API discovery includes public custom operations. The CLI independently enforces the signed-in user's permissions and generates the files.
 
-This private scaffold uses the local Debug loader. A marketplace package would require owner, licensing, and repository metadata.
+This private package uses the local Debug loader.
 
 An authenticated smoke test in Toolbox Insider 1.2.9 with `pa` 1.4.2 verified discovery, environment matching and mismatch blocking, duplicate detection, and a mixed table, Custom API, and flow batch against a disposable project in a development environment. Preview left the project files untouched, and all three additions appeared as registered after reload.
 
@@ -52,6 +56,24 @@ EISDIR: illegal operation on a directory, open '…/msdyn_ActivateWorkflow.Schem
 ```
 
 In an earlier run, a schema read error occurred after the CLI wrote a flow config reference and schema, before it generated the model and service. The explorer labels this state **Registered after failure** and links to the command output during the open project session. Inspect local file changes before using that source. **Preview remaining commands** reviews failed and unattempted sources that are still unregistered.
+
+Live Toolbox testing also covered Refresh and Remove.
+
+## What this tool changes
+
+- Add registers selected sources in the local Code Apps project and generates the corresponding source files.
+- Refresh regenerates files for selected registrations. A Custom API refresh reruns its add command.
+- Remove deletes selected registrations and their generated artifacts. Project imports that reference them may need updating.
+
+The CLI can update `power.config.json`, source schemas, and generated models, services, and metadata in the selected project. Confirmed commands can leave partial local changes if a batch fails. The tool has no automatic rollback. Commit or back up your project before running a batch.
+
+## Data handling
+
+Studio reads project files locally and uses the Toolbox Dataverse connection for discovery. Confirmed commands run Microsoft’s Power Apps CLI under its own authentication context. Studio has no publisher-controlled service or telemetry.
+
+## AI Assistance
+
+Parts of Code Apps Studio were developed with Codex assistance.
 
 ## References
 

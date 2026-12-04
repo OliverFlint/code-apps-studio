@@ -19,6 +19,40 @@
 .inspector-environment dt { color: var(--muted); font-size: .82rem; }
 .inspector-environment dd { margin: 0; }
 
+.inspector-readiness {
+  padding: .85rem 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.inspector-readiness dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: .75rem;
+  margin: .55rem 0 0;
+}
+
+.inspector-readiness dl > div {
+  min-width: 0;
+  padding: .65rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: light-dark(#f4f7fa, var(--panel));
+  overflow-wrap: anywhere;
+}
+
+.inspector-readiness dt, .inspector-readiness dd + dd { color: var(--muted); font-size: .9rem; }
+.inspector-readiness dt { font-weight: 600; }
+.inspector-readiness dd { margin: .25rem 0 0; }
+
+.cli-install-command {
+  margin: .5rem 0 0;
+  padding: .5rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas);
+  overflow-x: auto;
+}
+
 .inspector-state {
   margin: 0 1.25rem 1.25rem;
   padding: .7rem .8rem;
@@ -101,8 +135,10 @@
 .inspector-file-status, .inspector-evidence span {
   border-radius: 4px;
   padding: .12rem .45rem;
-  font-size: .78rem;
+  font-size: .875rem;
 }
+
+.inspector-file-status { font-weight: 600; }
 
 .inspector-file-status.warning { color: var(--warn-text); }
 .inspector-evidence-note { margin: 0 0 .45rem 1rem; color: var(--muted); font-size: .85rem; }

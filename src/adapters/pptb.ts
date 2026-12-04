@@ -15,6 +15,12 @@ export function explain(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+export class CliActionRequiredError extends Error {
+  constructor(message: string, readonly command: string) {
+    super(message);
+  }
+}
+
 export function mapFlow(row: Record<string, unknown>): Source | undefined {
   const id = string(row.resourceid);
   if (!guid.test(id)) return;
@@ -43,7 +49,7 @@ export function createPptb() {
   async function connection(): Promise<Connection | null> {
     const current = await toolbox.connections.getConnection(target);
     if (!current) return null;
-    const context: Connection = { key: JSON.stringify([current.id, current.url]), name: current.name };
+    const context: Connection = { key: JSON.stringify([current.id, current.url]), name: current.name, url: current.url };
     try {
       // Pass the enum literal directly. Toolbox normally serializes function strings as quoted values.
       const organization = await dataverse.execute({
@@ -61,12 +67,23 @@ export function createPptb() {
     return context;
   }
 
-  async function readProject(path: string): Promise<ProjectSnapshot> {
+  async function readProjectConfig(path: string): Promise<string> {
     const root = path.replace(/[\\/]+$/, '');
     const configFile = `${root}/power.config.json`;
     if (!await fileSystem.exists(configFile)) throw new Error('The folder must contain power.config.json.');
+    return fileSystem.readText(configFile);
+  }
+
+  async function readProjectPackage(path: string): Promise<string> {
+    const packageFile = `${path.replace(/[\\/]+$/, '')}/package.json`;
+    if (!await fileSystem.exists(packageFile)) throw new Error('package.json was not found in the selected folder.');
+    return fileSystem.readText(packageFile);
+  }
+
+  async function readProject(path: string, config?: string): Promise<ProjectSnapshot> {
+    const root = path.replace(/[\\/]+$/, '');
     const schemaDir = `${root}/.power/schemas/dataverse`;
-    const config = await fileSystem.readText(configFile);
+    config ??= await readProjectConfig(path);
     const apiSchemas: string[] = [];
     if (await fileSystem.exists(schemaDir)) {
       const files = await fileSystem.readDirectory(schemaDir);
@@ -162,18 +179,30 @@ export function createPptb() {
     }).filter(row => row.id));
   }
 
-  async function run(path: string, commands: readonly string[], onResult: (result: RunResult) => void,
-    beforeEach: (index: number) => Promise<boolean>) {
-    if (!terminal?.create || !terminal.execute) throw new Error('This Toolbox host cannot run terminal commands. Use the command preview in a local terminal.');
-    const session = await terminal.create({
-      name: 'Code Apps Studio', cwd: path, env: { PA_CLI_WORKING_DIRECTORY: path }, visible: true,
-    });
-    const version = await terminal.execute(session.id, 'pa --version');
+  async function readCliVersion(sessionId: string) {
+    const version = await terminal.execute(sessionId, 'pa --version');
     if (version.exitCode !== 0) {
       const detail = version.error || version.output?.trim();
+      if (version.exitCode === 9009 || version.exitCode === 127
+        || /(?:['"]?pa['"]? is not recognized|pa: command not found)/i.test(detail ?? '')) {
+        throw new CliActionRequiredError(
+          'Power Apps CLI (pa) was not found on the Toolbox terminal PATH. Restart Toolbox after installing it.',
+          'npm install --global @microsoft/power-apps-cli',
+        );
+      }
       throw new Error(`Toolbox could not run pa --version (exit code ${version.exitCode}). Check the Toolbox terminal and its command path.${detail ? ` ${detail}` : ''}`);
     }
-    const auth = await terminal.execute(session.id, 'pa auth status --json --non-interactive');
+    const cliVersion = version.output?.match(/^\s*v?(\d+)\.(\d+)\.(\d+)\s*$/m);
+    if (!cliVersion) throw new Error('Could not determine the Power Apps CLI version. Check pa --version in the Toolbox terminal.');
+    const [, major, minor, patch] = cliVersion.map(Number);
+    return {
+      version: [major, minor, patch].join('.'),
+      supported: major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 2))),
+    };
+  }
+
+  async function checkCliAuthentication(sessionId: string) {
+    const auth = await terminal.execute(sessionId, 'pa auth status --json --non-interactive');
     if (auth.exitCode !== 0) {
       throw new Error(`Power Apps CLI authentication check failed (exit code ${auth.exitCode}). Review the Toolbox terminal output.`);
     }
@@ -185,11 +214,45 @@ export function createPptb() {
     } catch {
       throw new Error('Could not read Power Apps CLI authentication status. Review the Toolbox terminal output.');
     }
-    if (signedIn !== true) {
-      throw new Error(signedIn === false
-        ? 'Power Apps CLI has no signed-in account. Run pa auth login as the same Windows user, then retry.'
-        : 'Could not verify Power Apps CLI authentication status. Review the Toolbox terminal output.');
+    if (signedIn === false) {
+      throw new CliActionRequiredError('Power Apps CLI has no signed-in account. Sign in as the same user running Toolbox.', 'pa auth login');
     }
+    if (signedIn !== true) {
+      throw new Error('Could not verify Power Apps CLI authentication status. Review the Toolbox terminal output.');
+    }
+  }
+
+  const canCheckCli = typeof terminal?.create === 'function' && typeof terminal.execute === 'function'
+    && typeof terminal.close === 'function';
+
+  async function checkCli() {
+    if (!canCheckCli) throw new Error('This Toolbox host cannot check Power Apps CLI installation.');
+    const session = await terminal.create({ name: 'Power Apps CLI check', visible: false });
+    try {
+      const version = await readCliVersion(session.id);
+      if (version.supported) await checkCliAuthentication(session.id);
+      return version;
+    } finally {
+      await terminal.close(session.id).catch(() => undefined);
+    }
+  }
+
+  async function run(path: string, commands: readonly string[], onResult: (result: RunResult) => void,
+    beforeEach: (index: number) => Promise<boolean>, connection: Connection) {
+    if (!terminal?.create || !terminal.execute) throw new Error('This Toolbox host cannot run terminal commands. Use the command preview in a local terminal.');
+    if (!connection.environmentId || !connection.url) throw new Error('Could not determine the target CLI environment.');
+    const session = await terminal.create({
+      name: 'Code Apps Studio', cwd: path, visible: true,
+      env: {
+        PA_CLI_WORKING_DIRECTORY: path,
+        PA_CLI_ENVIRONMENT_ID: connection.environmentId,
+        PA_CLI_ORG_URL: connection.url,
+      },
+    });
+    if (!(await readCliVersion(session.id)).supported) {
+      throw new Error('Power Apps CLI 1.4.2 or later is required. Update the CLI and retry.');
+    }
+    await checkCliAuthentication(session.id);
     for (const [index, command] of commands.entries()) {
       if (!await beforeEach(index)) {
         onResult({ command, status: 'skipped', output: 'The current project state no longer requires this command.' });
@@ -208,10 +271,13 @@ export function createPptb() {
 
   return {
     canChoose: typeof fileSystem?.selectPath === 'function',
+    canCheckCli, checkCli,
     canRun: typeof terminal?.create === 'function' && typeof terminal.execute === 'function',
     choose: () => fileSystem.selectPath({ type: 'folder', title: 'Open an existing Code Apps project' }),
     theme: () => toolbox.utils?.getCurrentTheme?.(),
-    readProject, readInspectionFiles, connection, discover, columns, run,
+    copy: (text: string) => toolbox.utils?.copyToClipboard
+      ? toolbox.utils.copyToClipboard(text) : navigator.clipboard.writeText(text),
+    readProject, readProjectConfig, readProjectPackage, readInspectionFiles, connection, discover, columns, run,
     subscribe(onConnectionChange: () => void, onSettingsChange: () => void) {
       const handler = (_event: unknown, payload: ToolBoxAPI.ToolBoxEventPayload) => {
         if (payload.event.startsWith('connection:') && !record(payload.data).tokenRefreshed) onConnectionChange();

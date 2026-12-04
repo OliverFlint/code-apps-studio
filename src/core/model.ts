@@ -23,6 +23,7 @@ export interface Column {
 export interface Connection {
   key: string;
   name: string;
+  url?: string;
   environmentId?: string;
   issue?: string;
 }
@@ -124,7 +125,7 @@ export function isExisting(project: Project, source: Source) {
   return [source.id, ...(source.aliases ?? [])].some(id => project.existing[source.kind].has(normalize(id)));
 }
 
-export function environmentIssue(project: Project, connection: Connection | null): string | undefined {
+export function environmentIssue(project: Pick<Project, 'environmentId'>, connection: Connection | null): string | undefined {
   if (!connection) return 'Connect to a Dataverse environment in Toolbox.';
   if (!connection.environmentId) return connection.issue || 'Toolbox could not verify the connection environment ID.';
   if (normalize(project.environmentId) !== normalize(connection.environmentId)) {

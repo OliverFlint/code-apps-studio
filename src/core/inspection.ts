@@ -14,6 +14,32 @@ export type InspectionSource = {
 export type ProjectInspection = { environmentId: string; sources: InspectionSource[] };
 export type InspectionFile = { path: string; text?: string };
 
+const dependencySections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
+const codeAppsPackages = ['@microsoft/power-apps', '@microsoft/power-apps-cli'] as const;
+
+export function inspectCodeAppsDependencies(text: string) {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error('package.json contains invalid JSON.');
+  }
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    throw new Error('package.json must contain a JSON object.');
+  }
+  return dependencySections.flatMap(section => {
+    const declarations: unknown = record(manifest)[section];
+    if (declarations === undefined) return [];
+    if (!declarations || typeof declarations !== 'object' || Array.isArray(declarations)) {
+      throw new Error(`The ${section} field in package.json must be an object.`);
+    }
+    return codeAppsPackages.filter(name => Object.hasOwn(declarations, name)).map(name => {
+      const specifier = string(record(declarations)[name]);
+      return { name, section, specifier };
+    });
+  });
+}
+
 const configPath = 'power.config.json';
 const dataversePath = '.power/schemas/dataverse';
 const flowsPath = '.power/schemas/logicflows';

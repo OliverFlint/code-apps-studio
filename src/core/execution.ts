@@ -67,7 +67,7 @@ interface Runner {
   readProject(path: string): Promise<ProjectSnapshot>;
   connection(): Promise<Connection | null>;
   run(path: string, commands: readonly string[], onResult: (result: RunResult) => void,
-    beforeEach: (index: number) => Promise<boolean>): Promise<void>;
+    beforeEach: (index: number) => Promise<boolean>, target: Connection): Promise<void>;
 }
 
 export interface RunResult {
@@ -115,7 +115,7 @@ export async function executePlan(plan: Plan, runner: Runner, onResult: (result:
       if (!source) return;
       remaining.delete(result.command);
       onResult({ ...result, source, operation: plan.operation, status: result.status === 'added' ? success[plan.operation] : result.status });
-    }, check);
+    }, check, plan.connection);
   } finally {
     for (const [command, source] of remaining) onResult({ command, source, operation: plan.operation, status: 'not-run' });
   }

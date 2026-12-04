@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 ### Added
 
+- Project Inspector shows configuration validity, environment alignment, declared SDK and CLI dependencies, and generated-file readiness. Reload rechecks the selected folder after repairs.
+- On startup, check Power Apps CLI installation and sign-in. Show the install or sign-in command when action is needed and offer a recheck in Project Inspector.
+- Copy individual commands or the entire batch from the preview.
 - Refresh and remove registered Dataverse tables, Custom APIs, and cloud flows in Data Source Explorer. Both actions preview the exact Power Apps CLI commands. Removal requires explicit confirmation.
 - Project Inspector lists registered sources and the files that support each registration. It distinguishes expected files present, missing files, and registrations it cannot verify. An issues-only filter surfaces the latter two groups.
 - Batch results show commands that did not run. A source registered by a failed command links to its command output, and **Preview remaining commands** excludes work that already succeeded.
@@ -11,6 +14,9 @@
 
 ### Changed
 
+- Show the target environment before confirmation, require Power Apps CLI 1.4.2 or later, and set the verified environment and organization in the Toolbox terminal session.
+- Increase light-mode contrast for secondary text and controls, and make source status labels easier to read.
+- Add the MIT license, Toolbox package metadata, development plan, and future roadmap. The package remains private.
 - Aligned the app’s light and dark palettes with XrmTypesGen. The app follows the Toolbox setting and falls back to the system preference.
 - Paginated large catalogues at 75 rows per page. Search covers the full catalogue, and selections persist across pages.
 - Grouped Explorer controls by operation and source type. The header now shows the environment check, and command previews show source names alongside CLI commands.
