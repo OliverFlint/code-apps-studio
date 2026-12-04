@@ -42,7 +42,12 @@ export interface RunResult {
   output?: string;
 }
 
-export async function executePlan(plan: Plan, runner: Runner, onResult: (result: RunResult) => void) {
+export type CommandOutcome = Omit<RunResult, 'status'> & {
+  source: Source;
+  status: RunResult['status'] | 'not-run';
+};
+
+export async function executePlan(plan: Plan, runner: Runner, onResult: (result: CommandOutcome) => void) {
   async function check(index: number) {
     const snapshot = await runner.readProject(plan.snapshot.path);
     const connection = await runner.connection();
@@ -60,6 +65,16 @@ export async function executePlan(plan: Plan, runner: Runner, onResult: (result:
     }
     return !isExisting(project, plan.entries[index].source);
   }
-  await check(0);
-  await runner.run(plan.snapshot.path, plan.entries.map(entry => entry.command), onResult, check);
+  const remaining = new Map(plan.entries.map(entry => [entry.command, entry.source]));
+  try {
+    await check(0);
+    await runner.run(plan.snapshot.path, plan.entries.map(entry => entry.command), result => {
+      const source = remaining.get(result.command);
+      if (!source) return;
+      remaining.delete(result.command);
+      onResult({ ...result, source });
+    }, check);
+  } finally {
+    for (const [command, source] of remaining) onResult({ command, source, status: 'not-run' });
+  }
 }

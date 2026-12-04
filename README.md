@@ -43,7 +43,7 @@ pa app add dataverse-api --api-name msdyn_ActivateWorkflow
 EISDIR: illegal operation on a directory, open '…/msdyn_ActivateWorkflow.Schema.json'
 ```
 
-In an earlier run, a schema read error occurred after the CLI wrote a flow config reference and schema, before it generated the model and service. The Added marker reflects registration metadata, so inspect local file changes after a failed command.
+In an earlier run, a schema read error occurred after the CLI wrote a flow config reference and schema, before it generated the model and service. The explorer labels this state **Registered after failure** and links to the command output during the open project session. Inspect local file changes before using that source. **Preview remaining commands** reviews failed and unattempted sources that are still unregistered.
 
 ## References
 

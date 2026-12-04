@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPptb, mapFlow } from '../src/adapters/pptb';
 import { commandFor, executePlan, review } from '../src/core/execution';
-import type { RunResult } from '../src/core/execution';
+import type { CommandOutcome } from '../src/core/execution';
 import { environmentIssue, isExisting, parseProject } from '../src/core/model';
 import type { ProjectSnapshot, Source } from '../src/core/model';
 
@@ -76,11 +76,13 @@ test('solution flow discovery uses the CLI resource ID and requires a Power Apps
 test('confirmation rejects a changed project or connection before opening a terminal', async () => {
   const approved = review(snapshot(), connection, [table]);
   const run = async () => { assert.fail('Terminal should never open'); };
+  const outcomes: CommandOutcome[] = [];
   await assert.rejects(executePlan(approved, {
     readProject: async () => snapshot({ appDisplayName: 'Changed' }),
     connection: async () => connection,
     run,
-  }, () => {}), /changed after preview/);
+  }, result => outcomes.push(result)), /changed after preview/);
+  assert.deepEqual(outcomes, [{ command: commandFor(table), source: table, status: 'not-run' }]);
   await assert.rejects(executePlan(approved, {
     readProject: async () => snapshot(),
     connection: async () => ({ ...connection, key: 'new connection' }),
@@ -91,7 +93,7 @@ test('confirmation rejects a changed project or connection before opening a term
 test('batch rechecks state between additions and skips sources registered by earlier changes', async () => {
   const original = snapshot();
   let local = original;
-  const results: RunResult[] = [];
+  const results: CommandOutcome[] = [];
   await executePlan(review(original, connection, [table, api, flow]), {
     readProject: async () => local,
     connection: async () => connection,
@@ -105,7 +107,7 @@ test('batch rechecks state between additions and skips sources registered by ear
       await assert.rejects(beforeEach(2), /different environments/);
     },
   }, result => results.push(result));
-  assert.deepEqual(results.map(result => result.status), ['added']);
+  assert.deepEqual(results.map(result => result.status), ['added', 'not-run', 'not-run']);
 });
 
 test('Toolbox adapter reads schemas and uses paged discovery and a sequential confirmed terminal batch', async () => {
@@ -113,6 +115,7 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
   const authCommand = 'pa auth status --json --non-interactive';
   let authOutput = '{"signedIn":false}';
   let versionError: string | undefined;
+  let terminalRejects = false;
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const schemaDirectory = 'C:/Projects/My App/.power/schemas/dataverse';
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
@@ -137,6 +140,7 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
           calls.push(command);
           if (command === 'pa --version' && versionError) return { exitCode: 1, error: versionError };
           if (command === authCommand) return { exitCode: 0, output: authOutput };
+          if (terminalRejects && command.endsWith(flowId)) throw new Error('Terminal disconnected');
           return { exitCode: command.endsWith(flowId) ? 1 : 0 };
         },
       },
@@ -157,7 +161,7 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     const local = await host.readProject(snapshot().path);
     assert.deepEqual(local.apiSchemas, [api.id]);
     assert.deepEqual((await host.discover('api')).map(source => source.id), [api.id, 'contoso_Second']);
-    const results: RunResult[] = [];
+    const results: CommandOutcome[] = [];
     const plan = review(local, await host.connection(), [table, flow, { ...table, id: 'contact' }]);
     assert.deepEqual(calls, []);
     versionError = 'Shell process is not running.';
@@ -166,11 +170,17 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     versionError = undefined;
     await assert.rejects(executePlan(plan, host, result => results.push(result)), /no signed-in account/);
     assert.deepEqual(calls.splice(0), ['pa --version', authCommand]);
-    assert.equal(results.length, 0);
+    assert.deepEqual(results.splice(0).map(result => result.status), Array(6).fill('not-run'));
     authOutput = `C:\\Projects>${authCommand}\r\n{"signedIn":true}\r\n`;
     await assert.rejects(executePlan(plan, host, result => results.push(result)), /batch stopped.*partially updated.*shows as Added/);
     assert.deepEqual(calls, ['pa --version', authCommand, commandFor(table), commandFor(flow)]);
-    assert.deepEqual(results.map(result => result.status), ['added', 'failed']);
+    assert.deepEqual(results.map(result => result.status), ['added', 'failed', 'not-run']);
+    assert.deepEqual(results.map(result => result.source.id), [table.id, flow.id, 'contact']);
+    terminalRejects = true;
+    const interrupted: CommandOutcome[] = [];
+    await assert.rejects(executePlan(plan, host, result => interrupted.push(result)), /batch stopped/);
+    assert.deepEqual(interrupted.map(result => result.status), ['added', 'failed', 'not-run']);
+    assert.equal(interrupted[1].output, 'Terminal disconnected');
   } finally {
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
     else Reflect.deleteProperty(globalThis, 'window');

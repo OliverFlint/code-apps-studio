@@ -170,7 +170,9 @@ export function createPptb() {
         onResult({ command, status: 'skipped', output: 'Already registered in the project.' });
         continue;
       }
-      const result = await terminal.execute(session.id, command);
+      const result = await terminal.execute(session.id, command).catch(error => ({
+        exitCode: undefined, output: undefined, error: explain(error),
+      }));
       const added = result.exitCode === 0;
       onResult({ command, status: added ? 'added' : 'failed', output: result.output || result.error });
       if (!added) {

@@ -76,6 +76,7 @@ input[type=search] { padding: .45rem .7rem; max-width: 100%; }
 .detail { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .split .detail { display: none; }
 .existing { color: var(--accent); background: var(--soft); border-radius: 4px; padding: .14rem .4rem; font-size: .78rem; }
+.existing.warning { color: var(--warn-text); background: var(--warn); }
 aside { border-left: 1px solid var(--line); }
 .aside-heading { padding: .55rem .8rem; }
 aside p { padding: .55rem .8rem; }
@@ -86,6 +87,7 @@ footer > span { color: var(--muted); }
 .review { padding: 1rem 1.25rem; }
 .review pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--canvas); border: 1px solid var(--line); padding: .8rem; }
 .review details { margin-top: .65rem; }
+.review .retry { margin-top: 1rem; }
 summary { cursor: pointer; overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 700px) {

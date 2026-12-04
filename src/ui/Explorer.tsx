@@ -4,7 +4,7 @@ import type { Pptb } from '../adapters/pptb';
 import { environmentIssue, isExisting, normalize, parseProject, sourceKey } from '../core/model';
 import type { Column, Connection, Kind, Project, ProjectSnapshot, Source } from '../core/model';
 import { executePlan, review } from '../core/execution';
-import type { Plan, RunResult } from '../core/execution';
+import type { CommandOutcome, Plan } from '../core/execution';
 
 const kinds: Record<Kind, string> = { table: 'Tables', api: 'Custom APIs', flow: 'Cloud flows' };
 const hints: Record<Kind, string> = {
@@ -14,6 +14,10 @@ const hints: Record<Kind, string> = {
 };
 
 type OpenProject = { snapshot: ProjectSnapshot; project: Project };
+const outcomeLabels: Record<CommandOutcome['status'], string> = {
+  added: 'Added', failed: 'Failed', skipped: 'Skipped', 'not-run': 'Not run',
+};
+const outcomeId = (source: Source) => `outcome-${source.kind}-${normalize(source.id)}`;
 
 export function Explorer({ host }: { host: Pptb | null }) {
   const [opened, setOpened] = useState<OpenProject>();
@@ -31,7 +35,8 @@ export function Explorer({ host }: { host: Pptb | null }) {
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [plan, setPlan] = useState<Plan>();
-  const [results, setResults] = useState<RunResult[]>([]);
+  const [results, setResults] = useState<CommandOutcome[]>([]);
+  const [failures, setFailures] = useState<Record<string, CommandOutcome>>({});
   const action = useRef(false);
   const reviewTitle = useRef<HTMLHeadingElement>(null);
 
@@ -93,6 +98,10 @@ export function Explorer({ host }: { host: Pptb | null }) {
 
   const issue = opened ? environmentIssue(opened.project, connection) : undefined;
   const pending = Object.values(selected).filter(source => opened && !isExisting(opened.project, source));
+  const retry = results.filter(result => ['failed', 'not-run'].includes(result.status)
+    && opened && !isExisting(opened.project, result.source)).map(result => result.source);
+  const earlierFailures = Object.values(failures).filter(result => opened && isExisting(opened.project, result.source)
+    && !results.some(current => current.command === result.command && current.status === 'failed'));
   const visible = sources.filter(source => normalize(`${source.name} ${source.id} ${source.detail ?? ''}`).includes(normalize(filter)));
   const catalogLoading = Boolean(connectionKey && loading);
 
@@ -113,6 +122,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
       setSelected({});
       setPlan(undefined);
       setResults([]);
+      setFailures({});
       setConnection(await host.connection());
     } catch (error) {
       setMessage(explain(error));
@@ -169,10 +179,10 @@ export function Explorer({ host }: { host: Pptb | null }) {
     });
   }
 
-  function preview() {
+  function preview(sources: Source[]) {
     if (!opened) return;
     setMessage('');
-    try { setPlan(review(opened.snapshot, connection, pending)); }
+    try { setPlan(review(opened.snapshot, connection, sources)); }
     catch (error) { setMessage(explain(error)); }
   }
 
@@ -184,7 +194,18 @@ export function Explorer({ host }: { host: Pptb | null }) {
     setResults([]);
     setMessage('');
     try {
-      await executePlan(plan, host, result => setResults(current => [...current, result]));
+      await executePlan(plan, host, result => {
+        setResults(current => [...current, result]);
+        if (result.status === 'failed' || result.status === 'added') {
+          setFailures(current => {
+            const key = sourceKey(result.source);
+            const updated = { ...current };
+            if (result.status === 'failed') updated[key] = result;
+            else delete updated[key];
+            return updated;
+          });
+        }
+      });
       setMessage('Batch complete.');
     } catch (error) {
       setMessage(explain(error));
@@ -255,7 +276,9 @@ export function Explorer({ host }: { host: Pptb | null }) {
                     disabled={!opened || Boolean(issue) || existing || busy || Boolean(plan)} onChange={() => toggle(source)} />
                   <span><strong>{source.name}</strong><code>{source.id}</code></span>
                 </label>
-                {existing && <span className="existing">Added</span>}
+                {existing && (failures[key]
+                  ? <a className="existing warning" href={`#${outcomeId(source)}`}>Registered after failure</a>
+                  : <span className="existing">Added</span>)}
                 {source.detail && <span className="detail">{source.detail}</span>}
                 {source.kind === 'table' && <button disabled={busy} onClick={() => {
                   if (inspected?.id === source.id) return;
@@ -277,7 +300,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
         <span aria-live="polite">{pending.length} selected{busy ? ' · Working…' : ''}</span>
         <div className="actions">
           <button disabled={!pending.length || busy || Boolean(plan)} onClick={() => setSelected({})}>Clear</button>
-          <button className="primary" disabled={!pending.length || Boolean(issue) || busy || Boolean(plan)} onClick={preview}>Preview commands</button>
+          <button className="primary" disabled={!pending.length || Boolean(issue) || busy || Boolean(plan)} onClick={() => preview(pending)}>Preview commands</button>
         </div>
       </footer>
     </section>
@@ -296,10 +319,15 @@ export function Explorer({ host }: { host: Pptb | null }) {
     </section>}
     {results.length > 0 && <section className="review" aria-label="Command results">
       <h2>Command results</h2>
-      {results.map(result => <details key={result.command} open={result.status === 'failed'}>
-        <summary>{result.status.toUpperCase()} · <code>{result.command}</code></summary>
+      {[...results, ...earlierFailures].map(result => <details key={`${result.status}-${result.command}`}
+        id={result.status === 'failed' ? outcomeId(result.source) : undefined} open={result.status === 'failed'}>
+        <summary>{outcomeLabels[result.status]} · <code>{result.command}</code></summary>
+        {result.status === 'failed' && opened && isExisting(opened.project, result.source)
+          && <p>Registration found after failure. Check the generated files before using this source.</p>}
         {result.output && <pre>{result.output}</pre>}
       </details>)}
+      {retry.length > 0 && <button className="retry" disabled={!host || busy || Boolean(issue) || Boolean(plan)}
+        onClick={() => preview(retry)}>Preview remaining commands</button>}
     </section>}
   </main>;
 }
