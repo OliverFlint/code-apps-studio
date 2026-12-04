@@ -1,31 +1,20 @@
 :root {
   color-scheme: light dark;
   font: 14px/1.5 'Segoe UI', sans-serif;
-  --canvas: #eef3f3;
-  --panel: #fff;
-  --text: #182b32;
-  --muted: #4c6269;
-  --line: #ccd9db;
-  --accent: #086954;
-  --accent-ink: #fff;
-  --soft: #e3f2eb;
-  --warn: #fff1dc;
-  --warn-text: #683c09;
+  --canvas: light-dark(#f5f6f8, #17191c);
+  --panel: light-dark(#ffffff, #202328);
+  --text: light-dark(#1f2328, #eef1f4);
+  --muted: light-dark(#57606a, #b6bec8);
+  --line: light-dark(#d0d7de, #424951);
+  --accent: light-dark(#0969da, #73b6ff);
+  --accent-hover: light-dark(#075bbd, #9acaff);
+  --accent-ink: light-dark(#ffffff, #111820);
+  --soft: light-dark(#ddf0ff, #213c59);
+  --warn: light-dark(#fff1dc, #493419);
+  --warn-text: light-dark(#683c09, #ffe2ad);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #101b20;
-    --panel: #17272d;
-    --text: #ebf3f4;
-    --muted: #b3c8cc;
-    --line: #395056;
-    --accent: #82e0bc;
-    --accent-ink: #113528;
-    --soft: #203b36;
-    --warn: #493419;
-    --warn-text: #ffe2ad;
-  }
-}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--canvas); color: var(--text); }
 main { max-width: 90rem; margin: auto; padding: 0 clamp(1rem, 4vw, 3rem) 3rem; }
@@ -41,10 +30,11 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { opacity: .55; cursor: default; }
 .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .masthead, .project, .toolbar, footer, .aside-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .masthead { min-height: 4.5rem; border-bottom: 1px solid var(--line); margin-bottom: 1.5rem; }
-.brand { font-size: 1.08rem; }
-.brand span { color: var(--accent); margin-right: .4rem; font-family: Consolas, monospace; }
+.brand { display: flex; align-items: center; gap: .65rem; font-size: 1.08rem; }
+.brand img { display: block; flex-shrink: 0; }
 .connection { color: var(--muted); text-align: end; }
 .project, .explorer, .review { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .project { padding: 1rem 1.25rem; }

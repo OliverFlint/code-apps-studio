@@ -210,10 +210,12 @@ export function createPptb() {
     canChoose: typeof fileSystem?.selectPath === 'function',
     canRun: typeof terminal?.create === 'function' && typeof terminal.execute === 'function',
     choose: () => fileSystem.selectPath({ type: 'folder', title: 'Open an existing Code Apps project' }),
+    theme: () => toolbox.utils?.getCurrentTheme?.(),
     readProject, readInspectionFiles, connection, discover, columns, run,
-    subscribe(callback: () => void) {
+    subscribe(onConnectionChange: () => void, onSettingsChange: () => void) {
       const handler = (_event: unknown, payload: ToolBoxAPI.ToolBoxEventPayload) => {
-        if (payload.event.startsWith('connection:') && !record(payload.data).tokenRefreshed) callback();
+        if (payload.event.startsWith('connection:') && !record(payload.data).tokenRefreshed) onConnectionChange();
+        if (payload.event === 'settings:updated') onSettingsChange();
       };
       toolbox.events.on(handler);
       return () => toolbox.events.off(handler);

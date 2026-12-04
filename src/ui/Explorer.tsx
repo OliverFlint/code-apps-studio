@@ -68,6 +68,14 @@ export function Explorer({ host }: { host: Pptb | null }) {
   useEffect(() => {
     if (!host) return;
     let generation = 0;
+    let themeGeneration = 0;
+    async function refreshTheme() {
+      const current = ++themeGeneration;
+      const theme = await Promise.resolve().then(() => host!.theme()).catch(() => undefined);
+      if (current !== themeGeneration) return;
+      if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      else delete document.documentElement.dataset.theme;
+    }
     async function refresh() {
       const current = ++generation;
       try {
@@ -81,6 +89,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
       }
     }
     void refresh();
+    void refreshTheme();
     const unsubscribe = host.subscribe(() => {
       setConnection(null);
       setSelected({});
@@ -91,8 +100,13 @@ export function Explorer({ host }: { host: Pptb | null }) {
       setLoading(true);
       setRevision(value => value + 1);
       void refresh();
-    });
-    return () => { generation++; unsubscribe(); };
+    }, () => void refreshTheme());
+    return () => {
+      generation++;
+      themeGeneration++;
+      delete document.documentElement.dataset.theme;
+      unsubscribe();
+    };
   }, [host]);
 
   const connectionKey = connection?.key;
@@ -243,7 +257,10 @@ export function Explorer({ host }: { host: Pptb | null }) {
 
   return <main>
     <header className="masthead">
-      <strong className="brand"><span aria-hidden="true">〈/〉</span> Code Apps Studio</strong>
+      <strong className="brand">
+        <img src={`${import.meta.env.BASE_URL}studio.svg`} alt="" width={48} height={48} />
+        Code Apps Studio
+      </strong>
       <span className="connection">{connection ? connection.name : 'Toolbox disconnected'}</span>
     </header>
 
