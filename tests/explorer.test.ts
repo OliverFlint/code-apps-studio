@@ -118,14 +118,17 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
   let terminalRejects = false;
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const schemaDirectory = 'C:/Projects/My App/.power/schemas/dataverse';
+  const modelDirectory = 'C:/Projects/My App/src/generated/models';
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     toolboxAPI: {
       connections: { getConnection: async () => ({ id: 'local-connection', name: 'Dev', url: 'https://example.test' }) },
       fileSystem: {
-        exists: async () => true,
+        exists: async (path: string) => path === schemaDirectory || path === modelDirectory || path.endsWith('/power.config.json'),
         readDirectory: async (path: string) => {
+          if (path === modelDirectory) return [{ name: 'AccountModel.ts', type: 'file' }];
           assert.equal(path, schemaDirectory);
-          return [{ name: 'contoso_Check.Schema.json', type: 'file' }, { name: 'account.Schema.json', type: 'file' }];
+          return [{ name: 'contoso_Check.Schema.json', type: 'file' }, { name: 'account.Schema.json', type: 'file' },
+            { name: 'blocked.Schema.json', type: 'directory' }, { name: '../outside.Schema.json', type: 'file' }];
         },
         readText: async (path: string) => path.endsWith('power.config.json') ? snapshot().config
           : JSON.stringify({ type: path.endsWith('account.Schema.json') ? 'table' : 'Microsoft.PowerApps/dataverseOperation', name: api.id }),
@@ -160,6 +163,13 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     assert.equal((await host.connection())?.environmentId, environmentId);
     const local = await host.readProject(snapshot().path);
     assert.deepEqual(local.apiSchemas, [api.id]);
+    const inventory = await host.readInspectionFiles(snapshot().path);
+    assert.deepEqual(inventory.map(file => file.path), [
+      '.power/schemas/dataverse/contoso_Check.Schema.json', '.power/schemas/dataverse/account.Schema.json',
+      'src/generated/models/AccountModel.ts',
+    ]);
+    assert.equal(JSON.parse(inventory[0].text!).name, api.id);
+    assert.equal(inventory[2].text, undefined);
     assert.deepEqual((await host.discover('api')).map(source => source.id), [api.id, 'contoso_Second']);
     const results: CommandOutcome[] = [];
     const plan = review(local, await host.connection(), [table, flow, { ...table, id: 'contact' }]);

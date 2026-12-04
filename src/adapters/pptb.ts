@@ -1,6 +1,7 @@
 import { guid, identifier, record, string, values } from '../core/model';
 import type { Column, Connection, Kind, ProjectSnapshot, Source } from '../core/model';
 import type { RunResult } from '../core/execution';
+import type { InspectionFile } from '../core/inspection';
 
 const target = 'primary';
 const sorted = <T extends { name: string }>(rows: T[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -84,6 +85,30 @@ export function createPptb() {
       }
     }
     return { path, config, apiSchemas: apiSchemas.sort() };
+  }
+
+  async function readInspectionFiles(path: string): Promise<InspectionFile[]> {
+    const root = path.replace(/[\\/]+$/, '');
+    const directories = [
+      '.power/schemas/dataverse', '.power/schemas/logicflows', '.power/schemas/appschemas',
+      'src/generated', 'src/generated/models', 'src/generated/services',
+    ];
+    const inventory = await Promise.all(directories.map(async directory => {
+      const absolute = `${root}/${directory}`;
+      if (!await fileSystem.exists(absolute)) return [];
+      const entries = await fileSystem.readDirectory(absolute);
+      return Promise.all(entries.flatMap(entry => {
+        if (entry.type !== 'file' || !/^[^\\/:\u0000-\u001f]+$/u.test(entry.name)
+          || entry.name === '.' || entry.name === '..') return [];
+        const relative = `${directory}/${entry.name}`;
+        const readText = /\.Schema\.json$/i.test(entry.name) && directory.startsWith('.power/')
+          || relative === '.power/schemas/appschemas/dataSourcesInfo.ts';
+        return [readText
+          ? fileSystem.readText(`${root}/${relative}`).then(text => ({ path: relative, text }))
+          : { path: relative }];
+      }));
+    }));
+    return inventory.flat();
   }
 
   async function queryAll(query: string) {
@@ -185,7 +210,7 @@ export function createPptb() {
     canChoose: typeof fileSystem?.selectPath === 'function',
     canRun: typeof terminal?.create === 'function' && typeof terminal.execute === 'function',
     choose: () => fileSystem.selectPath({ type: 'folder', title: 'Open an existing Code Apps project' }),
-    readProject, connection, discover, columns, run,
+    readProject, readInspectionFiles, connection, discover, columns, run,
     subscribe(callback: () => void) {
       const handler = (_event: unknown, payload: ToolBoxAPI.ToolBoxEventPayload) => {
         if (payload.event.startsWith('connection:') && !record(payload.data).tokenRefreshed) callback();

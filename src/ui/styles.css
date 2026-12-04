@@ -60,6 +60,7 @@ button:disabled { opacity: .55; cursor: default; }
 .explorer-heading p, .review p { color: var(--muted); margin-top: .35rem; }
 .toolbar { padding: .55rem 1.25rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 nav { display: flex; gap: .35rem; flex-wrap: wrap; }
+.module-navigation { margin-bottom: .9rem; }
 nav button { background: transparent; border-color: transparent; }
 nav button[aria-pressed=true] { background: var(--soft); color: var(--accent); border-color: var(--line); }
 input[type=search] { padding: .45rem .7rem; max-width: 100%; }

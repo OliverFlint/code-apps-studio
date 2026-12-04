@@ -5,6 +5,9 @@ import { environmentIssue, isExisting, normalize, parseProject, sourceKey } from
 import type { Column, Connection, Kind, Project, ProjectSnapshot, Source } from '../core/model';
 import { executePlan, review } from '../core/execution';
 import type { CommandOutcome, Plan } from '../core/execution';
+import { inspectProject } from '../core/inspection';
+import type { ProjectInspection } from '../core/inspection';
+import { ProjectInspector } from './ProjectInspector';
 
 const kinds: Record<Kind, string> = { table: 'Tables', api: 'Custom APIs', flow: 'Cloud flows' };
 const hints: Record<Kind, string> = {
@@ -20,7 +23,11 @@ const outcomeLabels: Record<CommandOutcome['status'], string> = {
 const outcomeId = (source: Source) => `outcome-${source.kind}-${normalize(source.id)}`;
 
 export function Explorer({ host }: { host: Pptb | null }) {
+  const [module, setModule] = useState<'explorer' | 'inspector'>('explorer');
   const [opened, setOpened] = useState<OpenProject>();
+  const [inspection, setInspection] = useState<{
+    snapshot: ProjectSnapshot; result?: ProjectInspection; error?: string;
+  }>();
   const [connection, setConnection] = useState<Connection | null>(null);
   const [kind, setKind] = useState<Kind>('table');
   const [sources, setSources] = useState<Source[]>([]);
@@ -43,6 +50,20 @@ export function Explorer({ host }: { host: Pptb | null }) {
   useEffect(() => {
     if (plan) reviewTitle.current?.focus();
   }, [plan]);
+
+  const projectSnapshot = opened?.snapshot;
+  useEffect(() => {
+    if (module !== 'inspector' || !host || !projectSnapshot) return;
+    let current = true;
+    void host.readInspectionFiles(projectSnapshot.path)
+      .then(files => {
+        if (current) setInspection({ snapshot: projectSnapshot, result: inspectProject(projectSnapshot, files) });
+      })
+      .catch(error => {
+        if (current) setInspection({ snapshot: projectSnapshot, error: explain(error) });
+      });
+    return () => { current = false; };
+  }, [module, host, projectSnapshot]);
 
   useEffect(() => {
     if (!host) return;
@@ -104,6 +125,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
     && !results.some(current => current.command === result.command && current.status === 'failed'));
   const visible = sources.filter(source => normalize(`${source.name} ${source.id} ${source.detail ?? ''}`).includes(normalize(filter)));
   const catalogLoading = Boolean(connectionKey && loading);
+  const currentInspection = inspection?.snapshot === projectSnapshot ? inspection : undefined;
 
   async function loadProject(path: string) {
     const snapshot = await host!.readProject(path);
@@ -225,6 +247,12 @@ export function Explorer({ host }: { host: Pptb | null }) {
       <span className="connection">{connection ? connection.name : 'Toolbox disconnected'}</span>
     </header>
 
+    <nav className="module-navigation" aria-label="Studio modules">
+      <button aria-pressed={module === 'explorer'} onClick={() => setModule('explorer')}>Data Source Explorer</button>
+      <button aria-pressed={module === 'inspector'} disabled={busy || Boolean(plan)}
+        onClick={() => setModule('inspector')}>Project Inspector</button>
+    </nav>
+
     <section className="project" aria-label="Code Apps project">
       <div>
         <span className="eyebrow">PROJECT</span>
@@ -241,12 +269,16 @@ export function Explorer({ host }: { host: Pptb | null }) {
 
     {!host && <p className="notice">Load this tool in Power Platform Toolbox to access local project folders and Dataverse.</p>}
     {host && !host.canChoose && <p className="notice">Folder selection is unavailable in this Toolbox host.</p>}
-    {opened && <p className={issue ? 'notice warning' : 'notice environment'}>
+    {opened && module === 'explorer' && <p className={issue ? 'notice warning' : 'notice environment'}>
       {issue ?? 'Project and Toolbox environments match.'}
       <small>Project <code>{opened.project.environmentId}</code> · Toolbox <code>{connectedEnvironment ?? 'Unverified'}</code></small>
     </p>}
     {message && <p role="status" className="notice">{message}</p>}
 
+    {module === 'inspector' ? <ProjectInspector
+      inspection={currentInspection?.result} error={currentInspection?.error ?? ''}
+      loading={Boolean(projectSnapshot && !currentInspection)} projectPath={projectSnapshot?.path}
+    /> : <>
     <section className="explorer" aria-labelledby="explorer-title">
       <div className="explorer-heading">
         <h1 id="explorer-title">Data Source Explorer</h1>
@@ -329,5 +361,6 @@ export function Explorer({ host }: { host: Pptb | null }) {
       {retry.length > 0 && <button className="retry" disabled={!host || busy || Boolean(issue) || Boolean(plan)}
         onClick={() => preview(retry)}>Preview remaining commands</button>}
     </section>}
+    </>}
   </main>;
 }

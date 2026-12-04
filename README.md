@@ -1,6 +1,6 @@
 # Code Apps Studio
 
-Power Platform Toolbox tool for adding data sources to an existing Power Apps Code Apps project. Data Source Explorer is the first module.
+Power Platform Toolbox tool for adding and inspecting data sources in an existing Power Apps Code Apps project.
 
 ## Run locally
 
@@ -21,6 +21,8 @@ pa auth status
 ```
 
 Open the Code Apps project folder, browse the three catalogues, and select sources across them. **Columns** opens a table's metadata. **Preview commands** shows the project path and exact commands. **Confirm and run** checks CLI availability and cached sign-in in the Toolbox terminal before starting the batch. Preview remains available when the host exposes file access and Dataverse but lacks terminal execution.
+
+Open **Project Inspector** to see the project environment, registered tables, Custom APIs, and flows, and the local files behind each entry. Each registration shows **Expected files present**, **Files missing**, or **Unable to verify** when local metadata cannot identify all expected paths. The inspector checks file presence without running the CLI.
 
 ## How it works
 
