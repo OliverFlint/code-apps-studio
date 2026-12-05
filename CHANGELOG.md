@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Schema Drift Checker compares a registered Dataverse table's generated column schema with live metadata in the matching Toolbox environment.
+- Check registered Custom API operation metadata and generated request and response evidence. Check registered cloud flow identity, activation state, and Power Apps trigger. Report incomplete contract evidence as unverified.
+- Compare all registered sources in a single run with progress and per-source results.
+- Live Toolbox checks passed for Dataverse tables, Custom APIs, cloud flows, and **Compare all**.
+
 ## 0.2.0
 
 ### Added

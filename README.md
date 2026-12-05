@@ -34,6 +34,14 @@ The **Project readiness** summary checks `power.config.json`, compares the proje
 
 ## How it works
 
+Open **Schema Drift Checker** and select **Compare schema** for the chosen source or **Compare all** for every registered source. The batch checks sources one at a time, reports failures alongside successful comparisons, and stops if the Toolbox connection changes. Each result names its local evidence and the report identifies the Toolbox environment.
+
+- Dataverse tables show missing columns, type differences, and columns found only in Dataverse. Dataverse-only columns are informational because the generated schema may cover a subset of the table.
+- Custom APIs compare the generated operation and the request and response details that the Swagger exposes. Bound request parameters and responses represented only by a type reference are reported as unverified.
+- Cloud flows check whether the registered flow can be found, whether it is inactive, and whether it has a Power Apps trigger. Flow inputs and outputs are reported as unverified.
+
+The comparison is read-only. Use Data Source Explorer to review and run a refresh.
+
 Code Apps Studio checks CLI availability and sign-in when it opens. If Toolbox cannot find `pa`, Studio shows the install command. If the CLI is signed out, Studio shows `pa auth login`. Use **Recheck Power Apps CLI** in Project Inspector after resolving either issue. The command runner checks the 1.4.2 minimum and sign-in again before executing a batch.
 
 - `src/core` parses the project, compares Power Platform environment IDs, detects existing bindings, builds allowlisted commands, and rechecks project and connection state before execution.

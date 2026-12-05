@@ -8,6 +8,7 @@ import type { CommandOutcome, Operation, Plan } from '../core/execution';
 import { inspectCodeAppsDependencies, inspectProject } from '../core/inspection';
 import type { ProjectInspection } from '../core/inspection';
 import { CliCommandInstructions, ProjectInspector } from './ProjectInspector';
+import { SchemaDriftChecker } from './SchemaDriftChecker';
 
 const kinds: Record<Kind, string> = { table: 'Tables', api: 'Custom APIs', flow: 'Cloud flows' };
 const hints: Record<Kind, string> = {
@@ -28,7 +29,7 @@ const outcomeId = (source: Source) => `outcome-${source.kind}-${normalize(source
 const cataloguePageSize = 75;
 
 export function Explorer({ host }: { host: Pptb | null }) {
-  const [module, setModule] = useState<'explorer' | 'inspector'>('explorer');
+  const [module, setModule] = useState<'explorer' | 'inspector' | 'drift'>('explorer');
   const [opened, setOpened] = useState<OpenProject>();
   const [folder, setFolder] = useState<{
     path: string; project?: Pick<Project, 'name' | 'environmentId'>; configError?: string; inventoryError?: string;
@@ -389,6 +390,8 @@ export function Explorer({ host }: { host: Pptb | null }) {
       <button aria-pressed={module === 'explorer'} onClick={() => setModule('explorer')}>Data Source Explorer</button>
       <button aria-pressed={module === 'inspector'} disabled={busy || Boolean(plan)}
         onClick={() => setModule('inspector')}>Project Inspector</button>
+      <button aria-pressed={module === 'drift'} disabled={busy || Boolean(plan)}
+        onClick={() => setModule('drift')}>Schema Drift Checker</button>
     </nav>
 
     <section className="project" aria-label="Code Apps project">
@@ -423,6 +426,9 @@ export function Explorer({ host }: { host: Pptb | null }) {
       cliStatus={cliStatus?.message} cliCommand={cliStatus?.command}
       checkingCli={checkingCli}
       recheckCli={host?.canCheckCli ? () => setCliCheckRevision(value => value + 1) : undefined}
+    /> : module === 'drift' ? <SchemaDriftChecker
+      key={JSON.stringify([opened?.snapshot.path, connection?.key, connection?.environmentId, revision])}
+      host={host} connection={connection} opened={opened}
     /> : <>
     <section className="explorer" aria-labelledby="explorer-title">
       <div className="explorer-heading">

@@ -173,10 +173,33 @@ export function createPptb() {
   async function columns(table: string): Promise<Column[]> {
     if (!identifier.test(table)) throw new Error('Invalid table logical name.');
     const result = await dataverse.getEntityRelatedMetadata(table, 'Attributes', ['LogicalName', 'DisplayName', 'AttributeType', 'AttributeTypeName'], target);
+    if (record(result)['@odata.nextLink']) throw new Error('Dataverse returned incomplete column metadata for this table.');
     return sorted(result.value.map(row => {
       const id = string(row.LogicalName);
       return { id, name: label(row.DisplayName) || id, type: string(record(row.AttributeTypeName).Value) || string(row.AttributeType) };
     }).filter(row => row.id));
+  }
+
+  async function customApiContract(id: string) {
+    if (!identifier.test(id)) throw new Error('Invalid Custom API unique name.');
+    const rows = await queryAll(`customapis?$select=customapiid,isfunction,bindingtype,boundentitylogicalname&$filter=uniquename%20eq%20'${id}'&$top=2`);
+    if (!rows.length) return;
+    const [api] = rows;
+    const apiId = string(api.customapiid);
+    if (rows.length !== 1 || !guid.test(apiId)) throw new Error('Dataverse did not identify a unique Custom API.');
+    const [request, response] = await Promise.all([
+      queryAll(`customapirequestparameters?$select=uniquename,type,isoptional&$filter=_customapiid_value%20eq%20${apiId}`),
+      queryAll(`customapiresponseproperties?$select=uniquename,type&$filter=_customapiid_value%20eq%20${apiId}`),
+    ]);
+    return { api, request, response };
+  }
+
+  async function flowMetadata(id: string, resourceId?: string) {
+    if (!guid.test(resourceId ?? id)) throw new Error('The project does not contain a verifiable flow identifier.');
+    const filter = resourceId ? `resourceid%20eq%20${resourceId}` : `workflowid%20eq%20${id}`;
+    const rows = await queryAll(`workflows?$select=resourceid,workflowid,statecode,clientdata&$filter=category%20eq%205%20and%20${filter}&$top=2`);
+    if (rows.length > 1) throw new Error('Dataverse returned multiple records for this flow registration.');
+    return rows[0];
   }
 
   async function readCliVersion(sessionId: string) {
@@ -277,7 +300,8 @@ export function createPptb() {
     theme: () => toolbox.utils?.getCurrentTheme?.(),
     copy: (text: string) => toolbox.utils?.copyToClipboard
       ? toolbox.utils.copyToClipboard(text) : navigator.clipboard.writeText(text),
-    readProject, readProjectConfig, readProjectPackage, readInspectionFiles, connection, discover, columns, run,
+    readProject, readProjectConfig, readProjectPackage, readInspectionFiles, connection, discover, columns,
+    customApiContract, flowMetadata, run,
     subscribe(onConnectionChange: () => void, onSettingsChange: () => void) {
       const handler = (_event: unknown, payload: ToolBoxAPI.ToolBoxEventPayload) => {
         if (payload.event.startsWith('connection:') && !record(payload.data).tokenRefreshed) onConnectionChange();
