@@ -42,6 +42,8 @@ Open **Schema Drift Checker** and select **Compare schema** for the chosen sourc
 
 The comparison is read-only. Use Data Source Explorer to review and run a refresh.
 
+Open **Query Builder** and choose a registered Dataverse table. Select scalar columns from its generated schema, set a row limit, and optionally add a filter and sort order. **Copy query** copies TypeScript options for the generated service’s `getAll` method. When Studio finds the service file, the snippet includes the call and the UI shows where to import it from. Query Builder reads local project files and leaves query execution to your Code App.
+
 Code Apps Studio checks CLI availability and sign-in when it opens. If Toolbox cannot find `pa`, Studio shows the install command. If the CLI is signed out, Studio shows `pa auth login`. Use **Recheck Power Apps CLI** in Project Inspector after resolving either issue. The command runner checks the 1.4.2 minimum and sign-in again before executing a batch.
 
 - `src/core` parses the project, compares Power Platform environment IDs, detects existing bindings, builds allowlisted commands, and rechecks project and connection state before execution.

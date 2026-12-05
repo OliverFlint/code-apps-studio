@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Query Builder generates copyable Power Apps SDK queries from registered Dataverse tables, with column selection, a filter, sorting, and a row limit.
+- Live Toolbox verification passed for Query Builder.
+
 ## 0.3.0
 
 - Schema Drift Checker compares a registered Dataverse table's generated column schema with live metadata in the matching Toolbox environment.
