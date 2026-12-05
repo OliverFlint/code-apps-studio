@@ -10,6 +10,7 @@ import type { ProjectInspection } from '../core/inspection';
 import { CliCommandInstructions, ProjectInspector } from './ProjectInspector';
 import { SchemaDriftChecker } from './SchemaDriftChecker';
 import { QueryBuilder } from './QueryBuilder';
+import { ComponentGenerator } from './ComponentGenerator';
 
 const kinds: Record<Kind, string> = { table: 'Tables', api: 'Custom APIs', flow: 'Cloud flows' };
 const hints: Record<Kind, string> = {
@@ -30,7 +31,7 @@ const outcomeId = (source: Source) => `outcome-${source.kind}-${normalize(source
 const cataloguePageSize = 75;
 
 export function Explorer({ host }: { host: Pptb | null }) {
-  const [module, setModule] = useState<'explorer' | 'inspector' | 'drift' | 'query'>('explorer');
+  const [module, setModule] = useState<'explorer' | 'inspector' | 'drift' | 'query' | 'component'>('explorer');
   const [opened, setOpened] = useState<OpenProject>();
   const [folder, setFolder] = useState<{
     path: string; project?: Pick<Project, 'name' | 'environmentId'>; configError?: string; inventoryError?: string;
@@ -395,6 +396,8 @@ export function Explorer({ host }: { host: Pptb | null }) {
         onClick={() => setModule('drift')}>Schema Drift Checker</button>
       <button aria-pressed={module === 'query'} disabled={busy || Boolean(plan)}
         onClick={() => setModule('query')}>Query Builder</button>
+      <button aria-pressed={module === 'component'} disabled={busy || Boolean(plan)}
+        onClick={() => setModule('component')}>React Component Generator</button>
     </nav>
 
     <section className="project" aria-label="Code Apps project">
@@ -433,6 +436,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
       key={JSON.stringify([opened?.snapshot.path, connection?.key, connection?.environmentId, revision])}
       host={host} connection={connection} opened={opened}
     /> : module === 'query' ? <QueryBuilder key={JSON.stringify([opened?.snapshot.path, revision])} host={host} opened={opened}
+    /> : module === 'component' ? <ComponentGenerator key={JSON.stringify([opened?.snapshot.path, revision])} host={host} opened={opened}
     /> : <>
     <section className="explorer" aria-labelledby="explorer-title">
       <div className="explorer-heading">

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- React Component Generator creates a copyable TSX table from selected columns in a registered Dataverse schema.
+- Save Query Builder modules to `src/queries` and React components to `src/components`, with editable filenames and generated imports.
+- Live Toolbox verification passed for React Component Generator and saving generated files from both builders.
+
 ## 0.4.0
 
 - Query Builder generates copyable Power Apps SDK queries from registered Dataverse tables, with column selection, a filter, sorting, and a row limit.

@@ -1,0 +1,63 @@
+import { useRef, useState } from 'react';
+import { explain } from '../adapters/pptb';
+import type { Pptb } from '../adapters/pptb';
+
+export function SnippetActions({ snippet, projectPath, filename, label, host }: {
+  snippet: string;
+  projectPath: string;
+  filename: string;
+  label: 'query' | 'component';
+  host: Pick<Pptb, 'copy' | 'save'>;
+}) {
+  const [status, setStatus] = useState<{ snippet: string; message: string }>();
+  const [saving, setSaving] = useState(false);
+  const [customFilename, setCustomFilename] = useState<string>();
+  const extension = label === 'query' ? 'ts' : 'tsx';
+  const input = customFilename ?? filename.slice(0, -(extension.length + 1));
+  const stem = input.trim().replace(new RegExp(`\\.${extension}$`, 'i'), '');
+  const validFilename = /^[a-z0-9_-]+$/i.test(stem);
+  const saveInProgress = useRef(false);
+
+  async function copySnippet() {
+    try {
+      await host.copy(snippet);
+      setStatus({ snippet, message: `${label === 'query' ? 'Query' : 'Component'} copied.` });
+    } catch (error) {
+      setStatus({ snippet, message: `Could not copy the ${label}. ${explain(error)}` });
+    }
+  }
+
+  async function saveSnippet() {
+    if (!host.save || !snippet || !validFilename || saveInProgress.current) return;
+    saveInProgress.current = true;
+    setSaving(true);
+    setStatus(undefined);
+    try {
+      const path = await host.save(projectPath, `${stem}.${extension}`, snippet);
+      setStatus({ snippet, message: `Saved to ${path}.` });
+    } catch (error) {
+      setStatus({ snippet, message: `Could not save the ${label}. ${explain(error)}` });
+    } finally {
+      saveInProgress.current = false;
+      setSaving(false);
+    }
+  }
+
+  return <>
+    <label className="snippet-filename">File name ({extension.toUpperCase()})
+      <input value={input} disabled={saving || !host.save} onChange={event => {
+        setCustomFilename(event.target.value);
+        setStatus(undefined);
+      }} />
+    </label>
+    {!validFilename && <p role="status">Use letters, numbers, hyphens, or underscores in the file name.</p>}
+    <div className="actions">
+      <button className="primary" disabled={!snippet || saving} onClick={() => void copySnippet()}>Copy {label}</button>
+      <button disabled={!snippet || !host.save || !validFilename || saving}
+        title={host.save ? `Save to src/${label === 'query' ? 'queries' : 'components'}`
+          : 'This Toolbox host does not support saving files.'}
+        onClick={() => void saveSnippet()}>{saving ? 'Saving…' : `Save ${label}`}</button>
+    </div>
+    {status?.snippet === snippet && <p role="status">{status.message}</p>}
+  </>;
+}

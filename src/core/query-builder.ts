@@ -62,8 +62,18 @@ export function buildQuery(columns: ReadonlyMap<string, string>, input: {
   return options;
 }
 
-export function formatQuery(options: ReturnType<typeof buildQuery>, service?: string) {
+export function formatQuery(options: ReturnType<typeof buildQuery>, servicePath?: string) {
   const fields = Object.entries(options).map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`);
-  const declaration = `const options = {\n${fields.join('\n')}\n};`;
-  return service && identifier.test(service) ? `${declaration}\n\nconst result = await ${service}.getAll(options);` : declaration;
+  const declaration = `export const options = {\n${fields.join('\n')}\n};`;
+  const service = /^src\/generated\/services\/([A-Za-z_$][\w$]*Service)\.ts$/.exec(servicePath ?? '')?.[1];
+  if (!service) return declaration;
+  return [
+    `import { ${service} } from "../generated/services/${service}";`,
+    '',
+    declaration,
+    '',
+    'export function runQuery() {',
+    `  return ${service}.getAll(options);`,
+    '}',
+  ].join('\n');
 }

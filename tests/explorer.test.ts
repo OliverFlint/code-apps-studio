@@ -177,6 +177,8 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
   let terminalRejects = false;
   let configExists = true;
   let brokenSchema = false;
+  const exportedFiles = new Map<string, string>();
+  const exportDirectories = new Set<string>();
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const schemaDirectory = 'C:/Projects/My App/.power/schemas/dataverse';
   const modelDirectory = 'C:/Projects/My App/src/generated/models';
@@ -184,8 +186,13 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
     toolboxAPI: {
       connections: { getConnection: async () => ({ id: 'local-connection', name: 'Dev', url: 'https://example.test' }) },
       fileSystem: {
-        exists: async (path: string) => path === schemaDirectory || path === modelDirectory
+        exists: async (path: string) => exportedFiles.has(path) || path === schemaDirectory || path === modelDirectory
           || (configExists && path.endsWith('/power.config.json')),
+        createDirectory: async (path: string) => { exportDirectories.add(path); },
+        writeText: async (path: string, text: string) => {
+          assert.ok(exportDirectories.has(path.slice(0, path.lastIndexOf('/'))));
+          exportedFiles.set(path, text);
+        },
         readDirectory: async (path: string) => {
           if (path === modelDirectory) return [{ name: 'AccountModel.ts', type: 'file' }];
           assert.equal(path, schemaDirectory);
@@ -232,6 +239,16 @@ test('Toolbox adapter reads schemas and uses paged discovery and a sequential co
   } });
   try {
     const host = createPptb()!;
+    const root = snapshot().path;
+    assert.ok(host.save);
+    const savedQueries = await Promise.all([
+      host.save(root, 'account-query.ts', 'first'),
+      host.save(root, 'account-query.ts', 'second'),
+    ]);
+    assert.deepEqual(savedQueries, [`${root}/src/queries/account-query.ts`, `${root}/src/queries/account-query-2.ts`]);
+    assert.deepEqual(savedQueries.map(path => exportedFiles.get(path)), ['first', 'second']);
+    assert.equal(await host.save(root, 'AccountsTable.tsx', 'component'), `${root}/src/components/AccountsTable.tsx`);
+    await assert.rejects(host.save(root, '../outside.tsx', 'invalid'), /valid TypeScript filename/);
     await assert.rejects(host.checkCli(), { message: /no signed-in account/, command: 'pa auth login' });
     authOutput = '{"signedIn":true}';
     assert.deepEqual(await host.checkCli(), { version: '1.4.2', supported: true });

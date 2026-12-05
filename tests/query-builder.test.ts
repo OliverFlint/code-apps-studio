@@ -17,8 +17,10 @@ test('builds a generated service query and escapes apostrophes in text filters',
     filter: "contains(name,'O''Brien')",
     orderBy: ['revenue desc'],
   });
-  assert.match(formatQuery(options, 'AccountsService'), /await AccountsService\.getAll\(options\)/);
-  assert.doesNotMatch(formatQuery(options), /await/);
+  const snippet = formatQuery(options, 'src/generated/services/AccountsService.ts');
+  assert.match(snippet, /import \{ AccountsService \} from "\.\.\/generated\/services\/AccountsService"/);
+  assert.match(snippet, /return AccountsService\.getAll\(options\)/);
+  assert.doesNotMatch(formatQuery(options), /import|getAll/);
 });
 
 test('rejects unsupported fields, invalid literals and invalid limits', () => {

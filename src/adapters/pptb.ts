@@ -45,6 +45,7 @@ export function createPptb() {
   if (!toolbox || !dataverse) return null;
   const fileSystem = toolbox.fileSystem;
   const terminal = toolbox.terminal;
+  const exporting = new Set<string>();
 
   async function connection(): Promise<Connection | null> {
     const current = await toolbox.connections.getConnection(target);
@@ -300,6 +301,32 @@ export function createPptb() {
     theme: () => toolbox.utils?.getCurrentTheme?.(),
     copy: (text: string) => toolbox.utils?.copyToClipboard
       ? toolbox.utils.copyToClipboard(text) : navigator.clipboard.writeText(text),
+    save: typeof fileSystem?.writeText === 'function' && typeof fileSystem.exists === 'function'
+      && typeof fileSystem.createDirectory === 'function'
+      ? async (projectPath: string, filename: string, text: string) => {
+        const name = /^([a-z0-9_-]+)\.(tsx?)$/i.exec(filename);
+        if (!projectPath || !name) throw new Error('Choose a project folder and a valid TypeScript filename.');
+        const [, stem, extension] = name;
+        const root = projectPath.replace(/[\\/]+$/, '');
+        const directory = `${root}/src/${extension.toLowerCase() === 'tsx' ? 'components' : 'queries'}`;
+        await fileSystem.createDirectory(directory);
+        for (let index = 0; index < 1000; index++) {
+          const suffix = index === 0 ? '' : `-${index + 1}`;
+          const path = `${directory}/${stem}${suffix}.${extension}`;
+          const key = path.toLowerCase();
+          if (exporting.has(key)) continue;
+          exporting.add(key);
+          try {
+            if (await fileSystem.exists(path)) continue;
+            await fileSystem.writeText(path, text);
+            return path;
+          } finally {
+            exporting.delete(key);
+          }
+        }
+        throw new Error('Could not find an unused filename in the export folder.');
+      }
+      : undefined,
     readProject, readProjectConfig, readProjectPackage, readInspectionFiles, connection, discover, columns,
     customApiContract, flowMetadata, run,
     subscribe(onConnectionChange: () => void, onSettingsChange: () => void) {

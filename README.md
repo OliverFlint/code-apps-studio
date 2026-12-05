@@ -42,7 +42,11 @@ Open **Schema Drift Checker** and select **Compare schema** for the chosen sourc
 
 The comparison is read-only. Use Data Source Explorer to review and run a refresh.
 
-Open **Query Builder** and choose a registered Dataverse table. Select scalar columns from its generated schema, set a row limit, and optionally add a filter and sort order. **Copy query** copies TypeScript options for the generated service’s `getAll` method. When Studio finds the service file, the snippet includes the call and the UI shows where to import it from. Query Builder reads local project files and leaves query execution to your Code App.
+Open **Query Builder** and choose a registered Dataverse table. Select scalar columns from its generated schema, set a row limit, and optionally add a filter and sort order. **Copy query** copies the TypeScript module. When Studio finds the generated service, the module includes its relative import and an exported `runQuery` function. Query Builder reads local project files and leaves query execution to your Code App.
+
+Open **React Component Generator**, choose a registered Dataverse table, and select the columns to display. Name the component and select **Copy component** to copy the TSX. Pass the component your rows and a `getRowKey` function, such as one that returns the Dataverse primary ID.
+
+Edit **File name** to customize the export name. **Save query** writes the preview to `src/queries` as a `.ts` file. **Save component** writes it to `src/components` as a `.tsx` file. Studio creates the folder if needed and adds a numeric suffix if the filename already exists.
 
 Code Apps Studio checks CLI availability and sign-in when it opens. If Toolbox cannot find `pa`, Studio shows the install command. If the CLI is signed out, Studio shows `pa auth login`. Use **Recheck Power Apps CLI** in Project Inspector after resolving either issue. The command runner checks the 1.4.2 minimum and sign-in again before executing a batch.
 
@@ -70,6 +74,8 @@ In an earlier run, a schema read error occurred after the CLI wrote a flow confi
 Live Toolbox testing also covered Refresh and Remove.
 
 ## What this tool changes
+
+- Save query and Save component write the preview to a new file under `src/queries` or `src/components` in the selected project, creating the folder if needed.
 
 - Add registers selected sources in the local Code Apps project and generates the corresponding source files.
 - Refresh regenerates files for selected registrations. A Custom API refresh reruns its add command.
