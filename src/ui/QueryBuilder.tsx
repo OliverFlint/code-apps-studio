@@ -8,6 +8,7 @@ import { RegisteredTablePicker } from './RegisteredTablePicker';
 import type { TablePickerContext } from './RegisteredTablePicker';
 import { SnippetActions } from './SnippetActions';
 import { CodePreview } from './CodePreview';
+import { BuilderColumnPicker } from './BuilderColumnPicker';
 import './query-builder.css';
 
 export function QueryBuilder({ host, opened }: TablePickerContext) {
@@ -25,7 +26,6 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
   projectPath: string;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
   const [filterColumn, setFilterColumn] = useState('');
   const [operator, setOperator] = useState<'eq' | 'ne' | 'contains'>('eq');
   const [filterValue, setFilterValue] = useState('');
@@ -34,7 +34,6 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
   const [top, setTop] = useState('50');
   const [includeChoiceLabels, setIncludeChoiceLabels] = useState(true);
   const columns = queryColumns(schema.columns);
-  const visible = columns.filter(([id]) => id.includes(search.trim().toLowerCase()));
   const filterType = schema.columns.get(filterColumn);
   let snippet = '';
   let issue = '';
@@ -52,19 +51,7 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
   if (!columns.length) return <p>No supported scalar columns were found in <code>{schema.path}</code>.</p>;
 
   return <div className="query-builder query-builder--query">
-    <fieldset className="query-selection">
-      <legend>Columns</legend>
-      <label>Search columns <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <p>{selected.length} selected</p>
-      <div className="query-columns">
-        {visible.map(([id, type]) => <label key={id}>
-          <input type="checkbox" checked={selected.includes(id)} onChange={event => setSelected(current =>
-            event.target.checked ? [...current, id] : current.filter(column => column !== id))} />
-          <code>{id}</code><small>{type.replace(/Type$/, '')}</small>
-        </label>)}
-        {!visible.length && <p>No matching columns.</p>}
-      </div>
-    </fieldset>
+    <BuilderColumnPicker columns={columns} selected={selected} setSelected={setSelected} />
     <fieldset className="query-options">
       <legend>Query options</legend>
       <label>Filter column <select value={filterColumn} onChange={event => {

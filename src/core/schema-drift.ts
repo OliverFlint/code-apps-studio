@@ -14,13 +14,22 @@ export function readTableSchema(table: string, files: readonly InspectionFile[])
         || (entity !== true && normalize(string(entity)) !== normalize(table))) return [];
       const columns = new Map<string, string>();
       const choices = new Map<string, readonly (readonly [number, string])[]>();
-      for (const value of Object.values(record(items.properties))) {
+      const maxLengths = new Map<string, number>();
+      const optionalColumns = new Set<string>();
+      const required = Array.isArray(items.required) ? new Set(items.required.map(string).map(normalize)) : undefined;
+      for (const [key, value] of Object.entries(record(items.properties))) {
         const property = record(value);
         const id = normalize(string(property['x-ms-dataverse-attribute']));
         const type = string(property['x-ms-dataverse-type']);
         if (!identifier.test(id)) continue;
         if (columns.has(id)) throw new Error('Duplicate column annotation.');
         columns.set(id, type);
+        if (property.required !== true && !required?.has(id) && !required?.has(normalize(key))
+          && (required || property.required === false)) optionalColumns.add(id);
+        const maxLength = property.maxLength;
+        if (typeof maxLength === 'number' && Number.isSafeInteger(maxLength) && maxLength > 0) {
+          maxLengths.set(id, maxLength);
+        }
         const labels: unknown = property.enum;
         const codes: unknown = property['x-ms-enum-values'];
         if (['PicklistType', 'StateType', 'StatusType'].includes(type)
@@ -33,7 +42,9 @@ export function readTableSchema(table: string, files: readonly InspectionFile[])
           if (pairs.length && new Set(pairs.map(([code]) => code)).size === pairs.length) choices.set(id, pairs);
         }
       }
-      return [{ path: file.path, columns, choices }];
+      const primaryId = normalize(string(items['x-ms-dataverse-primary-id']));
+      return [{ path: file.path, columns, choices, maxLengths, optionalColumns,
+        primaryId: columns.has(primaryId) ? primaryId : undefined }];
     } catch {
       return [];
     }

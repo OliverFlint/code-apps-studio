@@ -32,6 +32,10 @@ Open **Project Inspector** to see the project environment, registered tables, Cu
 
 The **Project readiness** summary checks `power.config.json`, compares the project and Toolbox environments, and summarizes the registered source files. It reads `package.json` to show the declared Power Apps SDK and any project-local CLI dependency, including their version specifiers. Configuration and environment findings remain visible when the source inventory is unavailable. After fixing a file, use **Reload** to check the same folder again.
 
+Open **Mock Data Generator**, select a registered Dataverse table and its columns, then set a row count and seed. Use **Column formats** to choose references, names, email addresses, or UK location fields for selected text columns. Names and emails agree within a row, as do cities, counties, countries, and postcodes. The same inputs produce the same synthetic rows. Single-choice values come from the generated schema, and the primary ID is included when the schema identifies it. **Save fixture** writes a TypeScript module exporting `mockRows` to `src/mocks`. The generator reads local schema files without retrieving Dataverse records.
+
+Choose a fixture **Scenario** to generate typical rows, include missing optional values, exercise boundary values, or cover every code in selected choice columns. The All choices scenario reports the minimum row count it needs.
+
 ## How it works
 
 Open **Schema Drift Checker** and select **Compare schema** for the chosen source or **Compare all** for every registered source. The batch checks sources one at a time, reports failures alongside successful comparisons, and stops if the Toolbox connection changes. Each result names its local evidence and the report identifies the Toolbox environment.
@@ -76,6 +80,7 @@ Live Toolbox testing also covered Refresh and Remove.
 ## What this tool changes
 
 - Save query and Save component write the preview to a new file under `src/queries` or `src/components` in the selected project, creating the folder if needed.
+- Save fixture writes a new synthetic TypeScript fixture under `src/mocks`, creating the folder if needed.
 
 - Add registers selected sources in the local Code Apps project and generates the corresponding source files.
 - Refresh regenerates files for selected registrations. A Custom API refresh reruns its add command.

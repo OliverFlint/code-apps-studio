@@ -4,6 +4,12 @@ import type { RunResult } from '../core/execution';
 import type { InspectionFile } from '../core/inspection';
 
 const target = 'primary';
+export const snippetDestinations = {
+  query: { directory: 'queries', extension: 'ts' },
+  component: { directory: 'components', extension: 'tsx' },
+  fixture: { directory: 'mocks', extension: 'ts' },
+} as const;
+export type SnippetKind = keyof typeof snippetDestinations;
 const sorted = <T extends { name: string }>(rows: T[]) => rows.sort((a, b) => a.name.localeCompare(b.name));
 const label = (value: unknown) => {
   const metadata = record(value);
@@ -303,12 +309,15 @@ export function createPptb() {
       ? toolbox.utils.copyToClipboard(text) : navigator.clipboard.writeText(text),
     save: typeof fileSystem?.writeText === 'function' && typeof fileSystem.exists === 'function'
       && typeof fileSystem.createDirectory === 'function'
-      ? async (projectPath: string, filename: string, text: string) => {
+      ? async (projectPath: string, filename: string, text: string, kind: SnippetKind) => {
         const name = /^([a-z0-9_-]+)\.(tsx?)$/i.exec(filename);
-        if (!projectPath || !name) throw new Error('Choose a project folder and a valid TypeScript filename.');
+        const destination = snippetDestinations[kind];
+        if (!projectPath || !name || name[2].toLowerCase() !== destination.extension) {
+          throw new Error('Choose a project folder and a valid TypeScript filename.');
+        }
         const [, stem, extension] = name;
         const root = projectPath.replace(/[\\/]+$/, '');
-        const directory = `${root}/src/${extension.toLowerCase() === 'tsx' ? 'components' : 'queries'}`;
+        const directory = `${root}/src/${destination.directory}`;
         await fileSystem.createDirectory(directory);
         for (let index = 0; index < 1000; index++) {
           const suffix = index === 0 ? '' : `-${index + 1}`;

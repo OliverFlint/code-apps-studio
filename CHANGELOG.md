@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+- Mock Data Generator creates seeded TypeScript fixtures from registered Dataverse table schemas and saves them to `src/mocks`.
+- Select text formats per mock-data column, including references, names, email addresses, and UK location fields.
+- Generate fixture scenarios for typical data, missing optional values, boundary values, and complete choice coverage.
+- Live Toolbox verification passed for mock fixture generation, per-column formats, and fixture scenarios.
 
 - Default React component names and filenames from the selected Dataverse table.
 - Give both builders more screen width, with wider column pickers, side-by-side code previews on larger screens, and grouped export controls.

@@ -7,6 +7,7 @@ import { RegisteredTablePicker } from './RegisteredTablePicker';
 import type { TablePickerContext } from './RegisteredTablePicker';
 import { SnippetActions } from './SnippetActions';
 import { CodePreview } from './CodePreview';
+import { BuilderColumnPicker } from './BuilderColumnPicker';
 
 export function ComponentGenerator({ host, opened }: TablePickerContext) {
   return <RegisteredTablePicker host={host} opened={opened} title="React Component Generator"
@@ -22,10 +23,8 @@ function ComponentEditor({ tableId, columns, host, projectPath }: {
   projectPath: string;
 }) {
   const [name, setName] = useState(() => defaultTableComponentName(tableId));
-  const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const available = queryColumns(columns);
-  const visible = available.filter(([id]) => id.includes(search.trim().toLowerCase()));
   let snippet = '';
   let issue = '';
   if (selected.length) {
@@ -35,19 +34,7 @@ function ComponentEditor({ tableId, columns, host, projectPath }: {
   if (!available.length) return <p>No supported scalar columns were found in this table’s schema.</p>;
 
   return <div className="query-builder">
-    <fieldset className="query-selection">
-      <legend>Columns</legend>
-      <label>Search columns <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <p>{selected.length} selected</p>
-      <div className="query-columns">
-        {visible.map(([id, type]) => <label key={id}>
-          <input type="checkbox" checked={selected.includes(id)} onChange={event => setSelected(current =>
-            event.target.checked ? [...current, id] : current.filter(column => column !== id))} />
-          <code>{id}</code><small>{type.replace(/Type$/, '')}</small>
-        </label>)}
-        {!visible.length && <p>No matching columns.</p>}
-      </div>
-    </fieldset>
+    <BuilderColumnPicker columns={available} selected={selected} setSelected={setSelected} />
     <fieldset className="query-options">
       <legend>Component</legend>
       <label>Component name <input value={name} onChange={event => setName(event.target.value)} /></label>

@@ -1,18 +1,18 @@
 import { useRef, useState } from 'react';
-import { explain } from '../adapters/pptb';
-import type { Pptb } from '../adapters/pptb';
+import { explain, snippetDestinations } from '../adapters/pptb';
+import type { Pptb, SnippetKind } from '../adapters/pptb';
 
 export function SnippetActions({ snippet, projectPath, filename, label, host }: {
   snippet: string;
   projectPath: string;
   filename: string;
-  label: 'query' | 'component';
+  label: SnippetKind;
   host: Pick<Pptb, 'copy' | 'save'>;
 }) {
   const [status, setStatus] = useState<{ snippet: string; message: string }>();
   const [saving, setSaving] = useState(false);
   const [customFilename, setCustomFilename] = useState<string>();
-  const extension = label === 'query' ? 'ts' : 'tsx';
+  const { directory, extension } = snippetDestinations[label];
   const input = customFilename ?? filename.slice(0, -(extension.length + 1));
   const stem = input.trim().replace(new RegExp(`\\.${extension}$`, 'i'), '');
   const validFilename = /^[a-z0-9_-]+$/i.test(stem);
@@ -21,7 +21,7 @@ export function SnippetActions({ snippet, projectPath, filename, label, host }: 
   async function copySnippet() {
     try {
       await host.copy(snippet);
-      setStatus({ snippet, message: `${label === 'query' ? 'Query' : 'Component'} copied.` });
+      setStatus({ snippet, message: `${label.charAt(0).toUpperCase() + label.slice(1)} copied.` });
     } catch (error) {
       setStatus({ snippet, message: `Could not copy the ${label}. ${explain(error)}` });
     }
@@ -33,7 +33,7 @@ export function SnippetActions({ snippet, projectPath, filename, label, host }: 
     setSaving(true);
     setStatus(undefined);
     try {
-      const path = await host.save(projectPath, `${stem}.${extension}`, snippet);
+      const path = await host.save(projectPath, `${stem}.${extension}`, snippet, label);
       setStatus({ snippet, message: `Saved to ${path}.` });
     } catch (error) {
       setStatus({ snippet, message: `Could not save the ${label}. ${explain(error)}` });
@@ -54,7 +54,7 @@ export function SnippetActions({ snippet, projectPath, filename, label, host }: 
       <div className="actions">
         <button className="primary" disabled={!snippet || saving} onClick={() => void copySnippet()}>Copy {label}</button>
         <button disabled={!snippet || !host.save || !validFilename || saving}
-          title={host.save ? `Save to src/${label === 'query' ? 'queries' : 'components'}`
+          title={host.save ? `Save to src/${directory}`
             : 'This Toolbox host does not support saving files.'}
           onClick={() => void saveSnippet()}>{saving ? 'Saving…' : `Save ${label}`}</button>
       </div>
