@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { explain } from '../adapters/pptb';
 import type { Pptb } from '../adapters/pptb';
-import { generateTableComponent } from '../core/component-generator';
+import { defaultTableComponentName, generateTableComponent } from '../core/component-generator';
 import { queryColumns } from '../core/query-builder';
 import { RegisteredTablePicker } from './RegisteredTablePicker';
 import type { TablePickerContext } from './RegisteredTablePicker';
 import { SnippetActions } from './SnippetActions';
+import { CodePreview } from './CodePreview';
 
 export function ComponentGenerator({ host, opened }: TablePickerContext) {
   return <RegisteredTablePicker host={host} opened={opened} title="React Component Generator"
@@ -20,7 +21,7 @@ function ComponentEditor({ tableId, columns, host, projectPath }: {
   host: Pptb;
   projectPath: string;
 }) {
-  const [name, setName] = useState('DataverseTable');
+  const [name, setName] = useState(() => defaultTableComponentName(tableId));
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const available = queryColumns(columns);
@@ -34,7 +35,7 @@ function ComponentEditor({ tableId, columns, host, projectPath }: {
   if (!available.length) return <p>No supported scalar columns were found in this table’s schema.</p>;
 
   return <div className="query-builder">
-    <fieldset>
+    <fieldset className="query-selection">
       <legend>Columns</legend>
       <label>Search columns <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <p>{selected.length} selected</p>
@@ -56,7 +57,7 @@ function ComponentEditor({ tableId, columns, host, projectPath }: {
       <h2 id="component-preview-title">TSX preview</h2>
       {!selected.length && <p>Select at least one column to generate a component.</p>}
       {issue && <p className="warning" role="status">{issue}</p>}
-      {snippet && <pre><code>{snippet}</code></pre>}
+      {snippet && <CodePreview code={snippet} language="tsx" />}
       <SnippetActions snippet={snippet} projectPath={projectPath} filename={`${name}.tsx`} label="component" host={host} />
     </section>
   </div>;

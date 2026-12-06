@@ -379,7 +379,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
     }
   }
 
-  return <main>
+  return <main className={module === 'query' || module === 'component' ? 'builder-workspace' : undefined}>
     <header className="masthead">
       <strong className="brand">
         <img src={`${import.meta.env.BASE_URL}studio.svg`} alt="" width={48} height={48} />

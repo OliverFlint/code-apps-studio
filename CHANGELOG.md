@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Default React component names and filenames from the selected Dataverse table.
+- Give both builders more screen width, with wider column pickers, side-by-side code previews on larger screens, and grouped export controls.
+- Use read-only CodeMirror previews with line numbers and theme-aware TypeScript and TSX highlighting.
+- Include labels alongside numeric Dataverse choice values when the generated schema provides them.
+
 ## 0.5.0
 
 - React Component Generator creates a copyable TSX table from selected columns in a registered Dataverse schema.

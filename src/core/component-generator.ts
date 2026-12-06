@@ -1,5 +1,11 @@
 import { queryColumns } from './query-builder';
 
+export function defaultTableComponentName(table: string) {
+  const stem = (table.match(/[a-z0-9]+/gi) ?? [])
+    .map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('');
+  return /^[A-Z]/.test(stem) ? `${stem}Table` : 'DataverseTable';
+}
+
 export function generateTableComponent(name: string, table: string, schema: ReadonlyMap<string, string>, selected: readonly string[]) {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) throw new Error('Enter a component name starting with an uppercase letter.');
   const allowed = new Map(queryColumns(schema));

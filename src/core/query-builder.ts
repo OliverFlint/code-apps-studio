@@ -62,18 +62,50 @@ export function buildQuery(columns: ReadonlyMap<string, string>, input: {
   return options;
 }
 
-export function formatQuery(options: ReturnType<typeof buildQuery>, servicePath?: string) {
+export function formatQuery(options: ReturnType<typeof buildQuery>, servicePath?: string,
+  choices?: ReadonlyMap<string, readonly (readonly [number, string])[]>) {
   const fields = Object.entries(options).map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`);
   const declaration = `export const options = {\n${fields.join('\n')}\n};`;
   const service = /^src\/generated\/services\/([A-Za-z_$][\w$]*Service)\.ts$/.exec(servicePath ?? '')?.[1];
-  if (!service) return declaration;
+  const selectedChoices = options.select.flatMap(column => {
+    const labels = choices?.get(column);
+    return labels?.length ? [{ column, labels }] : [];
+  });
+  const choiceHelpers = selectedChoices.length ? [
+    '',
+    '// Labels come from the generated Dataverse schema.',
+    'const choiceLabels = {',
+    ...selectedChoices.map(({ column, labels }) => `  ${column}: new Map<number, string>(${JSON.stringify(labels)}),`),
+    '};',
+    '',
+    'type ChoiceValues = {',
+    ...selectedChoices.map(({ column }) => `  ${column}?: number | null;`),
+    '};',
+    '',
+    'export function withChoiceLabels<TRow extends ChoiceValues>(row: TRow) {',
+    '  return {',
+    '    ...row,',
+    ...selectedChoices.map(({ column }) =>
+      `    ${column}Label: row.${column} == null ? undefined : choiceLabels.${column}.get(row.${column}),`),
+    '  };',
+    '}',
+  ] : [];
+  if (!service) return [declaration, ...choiceHelpers].join('\n');
   return [
     `import { ${service} } from "../generated/services/${service}";`,
     '',
     declaration,
+    ...choiceHelpers,
     '',
-    'export function runQuery() {',
-    `  return ${service}.getAll(options);`,
+    ...(selectedChoices.length ? [
+      'export async function runQuery() {',
+      `  const result = await ${service}.getAll(options);`,
+      '  const data = result.data ? result.data.map(row => withChoiceLabels(row)) : result.data;',
+      '  return { ...result, data };',
+    ] : [
+      'export function runQuery() {',
+      `  return ${service}.getAll(options);`,
+    ]),
     '}',
   ].join('\n');
 }

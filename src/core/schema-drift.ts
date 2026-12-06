@@ -13,6 +13,7 @@ export function readTableSchema(table: string, files: readonly InspectionFile[])
         || normalize(string(schema.name)) !== normalize(table)
         || (entity !== true && normalize(string(entity)) !== normalize(table))) return [];
       const columns = new Map<string, string>();
+      const choices = new Map<string, readonly (readonly [number, string])[]>();
       for (const value of Object.values(record(items.properties))) {
         const property = record(value);
         const id = normalize(string(property['x-ms-dataverse-attribute']));
@@ -20,8 +21,19 @@ export function readTableSchema(table: string, files: readonly InspectionFile[])
         if (!identifier.test(id)) continue;
         if (columns.has(id)) throw new Error('Duplicate column annotation.');
         columns.set(id, type);
+        const labels: unknown = property.enum;
+        const codes: unknown = property['x-ms-enum-values'];
+        if (['PicklistType', 'StateType', 'StatusType'].includes(type)
+          && Array.isArray(labels) && Array.isArray(codes) && labels.length === codes.length) {
+          const pairs = codes.flatMap((code: unknown, index): [number, string][] => {
+            const label: unknown = labels[index];
+            return typeof code === 'number' && Number.isSafeInteger(code) && typeof label === 'string'
+              ? [[code, label]] : [];
+          });
+          if (pairs.length && new Set(pairs.map(([code]) => code)).size === pairs.length) choices.set(id, pairs);
+        }
       }
-      return [{ path: file.path, columns }];
+      return [{ path: file.path, columns, choices }];
     } catch {
       return [];
     }

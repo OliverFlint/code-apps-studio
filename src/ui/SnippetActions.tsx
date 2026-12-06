@@ -44,20 +44,22 @@ export function SnippetActions({ snippet, projectPath, filename, label, host }: 
   }
 
   return <>
-    <label className="snippet-filename">File name ({extension.toUpperCase()})
-      <input value={input} disabled={saving || !host.save} onChange={event => {
-        setCustomFilename(event.target.value);
-        setStatus(undefined);
-      }} />
-    </label>
-    {!validFilename && <p role="status">Use letters, numbers, hyphens, or underscores in the file name.</p>}
-    <div className="actions">
-      <button className="primary" disabled={!snippet || saving} onClick={() => void copySnippet()}>Copy {label}</button>
-      <button disabled={!snippet || !host.save || !validFilename || saving}
-        title={host.save ? `Save to src/${label === 'query' ? 'queries' : 'components'}`
-          : 'This Toolbox host does not support saving files.'}
-        onClick={() => void saveSnippet()}>{saving ? 'Saving…' : `Save ${label}`}</button>
+    <div className="snippet-export">
+      <label className="snippet-filename">File name ({extension.toUpperCase()})
+        <input value={input} disabled={saving || !host.save} onChange={event => {
+          setCustomFilename(event.target.value);
+          setStatus(undefined);
+        }} />
+      </label>
+      <div className="actions">
+        <button className="primary" disabled={!snippet || saving} onClick={() => void copySnippet()}>Copy {label}</button>
+        <button disabled={!snippet || !host.save || !validFilename || saving}
+          title={host.save ? `Save to src/${label === 'query' ? 'queries' : 'components'}`
+            : 'This Toolbox host does not support saving files.'}
+          onClick={() => void saveSnippet()}>{saving ? 'Saving…' : `Save ${label}`}</button>
+      </div>
     </div>
+    {!validFilename && <p role="status">Use letters, numbers, hyphens, or underscores in the file name.</p>}
     {status?.snippet === snippet && <p role="status">{status.message}</p>}
   </>;
 }

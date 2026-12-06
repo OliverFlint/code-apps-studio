@@ -7,6 +7,7 @@ import type { readTableSchema } from '../core/schema-drift';
 import { RegisteredTablePicker } from './RegisteredTablePicker';
 import type { TablePickerContext } from './RegisteredTablePicker';
 import { SnippetActions } from './SnippetActions';
+import { CodePreview } from './CodePreview';
 import './query-builder.css';
 
 export function QueryBuilder({ host, opened }: TablePickerContext) {
@@ -31,6 +32,7 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
   const [sortColumn, setSortColumn] = useState('');
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
   const [top, setTop] = useState('50');
+  const [includeChoiceLabels, setIncludeChoiceLabels] = useState(true);
   const columns = queryColumns(schema.columns);
   const visible = columns.filter(([id]) => id.includes(search.trim().toLowerCase()));
   const filterType = schema.columns.get(filterColumn);
@@ -42,15 +44,15 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
         select: selected, top,
         filter: filterColumn ? { column: filterColumn, operator, value: filterValue } : undefined,
         sort: sortColumn ? { column: sortColumn, direction } : undefined,
-      }), servicePath);
+      }), servicePath, includeChoiceLabels ? schema.choices : undefined);
     } catch (error) {
       issue = explain(error);
     }
   }
   if (!columns.length) return <p>No supported scalar columns were found in <code>{schema.path}</code>.</p>;
 
-  return <div className="query-builder">
-    <fieldset>
+  return <div className="query-builder query-builder--query">
+    <fieldset className="query-selection">
       <legend>Columns</legend>
       <label>Search columns <input type="search" value={search} onChange={event => setSearch(event.target.value)} /></label>
       <p>{selected.length} selected</p>
@@ -90,6 +92,10 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
         <option value="desc">Descending</option>
       </select></label>}
       <label>Row limit <input type="number" min="1" max="5000" value={top} onChange={event => setTop(event.target.value)} /></label>
+      {selected.some(column => schema.choices.has(column)) && <label className="query-choice-labels">
+        <input type="checkbox" checked={includeChoiceLabels} onChange={event => setIncludeChoiceLabels(event.target.checked)} />
+        Include choice labels from the generated schema
+      </label>}
     </fieldset>
     <section className="query-preview" aria-labelledby="query-preview-title">
       <h2 id="query-preview-title">TypeScript preview</h2>
@@ -97,7 +103,7 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
         : <p>Pass these options to the generated table service’s <code>getAll</code> method.</p>}
       {!selected.length && <p>Select at least one column to generate a query.</p>}
       {issue && <p className="warning" role="status">{issue}</p>}
-      {snippet && <pre><code>{snippet}</code></pre>}
+      {snippet && <CodePreview code={snippet} language="ts" />}
       <SnippetActions snippet={snippet} projectPath={projectPath} filename={`${identifier.test(tableId) ? tableId : 'dataverse'}-query.ts`}
         label="query" host={host} />
     </section>
