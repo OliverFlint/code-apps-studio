@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { explain } from '../adapters/pptb';
 import type { Pptb } from '../adapters/pptb';
 import { identifier } from '../core/model';
-import { buildQuery, canFilter, formatQuery, queryColumns } from '../core/query-builder';
+import { buildQuery, canFilter, canUseContains, formatQuery, queryColumns } from '../core/query-builder';
+import type { FilterMatch, QueryFilter } from '../core/query-builder';
 import type { readTableSchema } from '../core/schema-drift';
 import { RegisteredTablePicker } from './RegisteredTablePicker';
 import type { TablePickerContext } from './RegisteredTablePicker';
@@ -26,22 +27,27 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
   projectPath: string;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
-  const [filterColumn, setFilterColumn] = useState('');
-  const [operator, setOperator] = useState<'eq' | 'ne' | 'contains'>('eq');
-  const [filterValue, setFilterValue] = useState('');
+  const [filters, setFilters] = useState<(QueryFilter & { id: number })[]>([]);
+  const [filterMatch, setFilterMatch] = useState<FilterMatch>('all');
+  const nextFilterId = useRef(0);
+  const filterToFocus = useRef<number | null>(null);
+  const addFilterButton = useRef<HTMLButtonElement>(null);
   const [sortColumn, setSortColumn] = useState('');
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
   const [top, setTop] = useState('50');
   const [includeChoiceLabels, setIncludeChoiceLabels] = useState(true);
   const columns = queryColumns(schema.columns);
-  const filterType = schema.columns.get(filterColumn);
+  const filterColumns = columns.filter(([, type]) => canFilter(type));
+  function updateFilter(id: number, changes: Partial<QueryFilter>) {
+    setFilters(current => current.map(filter => filter.id === id ? { ...filter, ...changes } : filter));
+  }
   let snippet = '';
   let issue = '';
   if (selected.length) {
     try {
       snippet = formatQuery(buildQuery(schema.columns, {
         select: selected, top,
-        filter: filterColumn ? { column: filterColumn, operator, value: filterValue } : undefined,
+        filters, filterMatch,
         sort: sortColumn ? { column: sortColumn, direction } : undefined,
       }), servicePath, includeChoiceLabels ? schema.choices : undefined);
     } catch (error) {
@@ -50,26 +56,49 @@ function QueryEditor({ schema, servicePath, host, tableId, projectPath }: {
   }
   if (!columns.length) return <p>No supported scalar columns were found in <code>{schema.path}</code>.</p>;
 
-  return <div className="query-builder query-builder--query">
+  return <div className="query-builder">
     <BuilderColumnPicker columns={columns} selected={selected} setSelected={setSelected} />
     <fieldset className="query-options">
       <legend>Query options</legend>
-      <label>Filter column <select value={filterColumn} onChange={event => {
-        setFilterColumn(event.target.value);
-        setOperator('eq');
-        setFilterValue('');
-      }}>
-        <option value="">No filter</option>
-        {columns.filter(([, type]) => canFilter(type)).map(([id]) => <option key={id}>{id}</option>)}
-      </select></label>
-      {filterColumn && <>
-        <label>Operator <select value={operator} onChange={event => setOperator(event.target.value as typeof operator)}>
-          <option value="eq">Equals</option>
-          <option value="ne">Does not equal</option>
-          {['StringType', 'MemoType'].includes(filterType ?? '') && <option value="contains">Contains</option>}
-        </select></label>
-        <label>Filter value <input value={filterValue} onChange={event => setFilterValue(event.target.value)} /></label>
-      </>}
+      {filterColumns.length > 0 && <div className="query-filters">
+        {filters.length > 1 && <label>Combine filters <select value={filterMatch}
+          onChange={event => setFilterMatch(event.target.value as FilterMatch)}>
+          <option value="all">Match all (AND)</option>
+          <option value="any">Match any (OR)</option>
+        </select></label>}
+        {filters.map((filter, index) => <fieldset className="query-filter" key={filter.id}>
+          <legend>Filter {index + 1}</legend>
+          <label>Filter column <select value={filter.column} ref={select => {
+            if (select && filterToFocus.current === filter.id) {
+              filterToFocus.current = null;
+              select.focus();
+            }
+          }} onChange={event => updateFilter(filter.id, { column: event.target.value, operator: 'eq', value: '' })}>
+            <option value="">Choose a column</option>
+            {filterColumns.map(([id]) => <option key={id}>{id}</option>)}
+          </select></label>
+          {filter.column && <>
+            <label>Operator <select value={filter.operator} onChange={event =>
+              updateFilter(filter.id, { operator: event.target.value as QueryFilter['operator'] })}>
+              <option value="eq">Equals</option>
+              <option value="ne">Does not equal</option>
+              {canUseContains(schema.columns.get(filter.column)) && <option value="contains">Contains</option>}
+            </select></label>
+            <label>Filter value <input value={filter.value}
+              onChange={event => updateFilter(filter.id, { value: event.target.value })} /></label>
+          </>}
+          <button aria-label={`Remove filter ${index + 1}`}
+            onClick={() => {
+              setFilters(current => current.filter(item => item.id !== filter.id));
+              addFilterButton.current?.focus();
+            }}>Remove filter</button>
+        </fieldset>)}
+        <button ref={addFilterButton} onClick={() => {
+          const id = nextFilterId.current++;
+          filterToFocus.current = id;
+          setFilters(current => [...current, { id, column: '', operator: 'eq', value: '' }]);
+        }}>Add filter</button>
+      </div>}
       <label>Sort column <select value={sortColumn} onChange={event => setSortColumn(event.target.value)}>
         <option value="">No sorting</option>
         {columns.map(([id]) => <option key={id}>{id}</option>)}

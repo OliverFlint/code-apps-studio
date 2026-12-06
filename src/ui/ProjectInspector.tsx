@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { inspectCodeAppsDependencies, InspectionStatus, ProjectInspection } from '../core/inspection';
 import { environmentIssue } from '../core/model';
 import type { Connection, Kind } from '../core/model';
+import { ModulePanel } from './ModulePanel';
 import './project-inspector.css';
 
 const categories: { kind: Kind; label: string }[] = [
@@ -58,17 +59,12 @@ export function ProjectInspector({
     : !sdk?.length ? 'SDK not declared' : dependencies.some(item => !item.specifier)
       ? 'Invalid dependency declaration' : 'SDK declared';
 
-  return <section className="project-inspector" aria-labelledby="inspector-title" aria-busy={loading}>
-    <header className="inspector-heading">
-      <div>
-        <h1 id="inspector-title">Project Inspector</h1>
-        <p>Check project readiness and review the local files behind registered sources.</p>
-      </div>
-      {projectEnvironmentId && <dl className="header-environment inspector-environment">
-        <dt>Target environment</dt>
-        <dd><code>{projectEnvironmentId}</code></dd>
-      </dl>}
-    </header>
+  return <ModulePanel titleId="inspector-title" title="Project Inspector" busy={loading}
+    description="Check project readiness and review the local files behind registered sources."
+    status={projectEnvironmentId && <dl className="header-environment inspector-environment">
+      <dt>Target environment</dt>
+      <dd><code>{projectEnvironmentId}</code></dd>
+    </dl>}>
 
     {cliStatus && <section className="inspector-readiness" aria-labelledby="cli-check-title">
       <h2 id="cli-check-title">Power Apps CLI</h2>
@@ -126,7 +122,7 @@ export function ProjectInspector({
     {!loading && !error && !report && !configError && <p className="inspector-state">
       {projectPath ? 'Project files are unavailable.' : 'Open a Code Apps project to inspect its registered sources.'}
     </p>}
-    {report && <div className="inspector-toolbar">
+    {report && <div className="module-toolbar">
       <label className="inspector-issue-filter">
         <input type="checkbox" checked={issuesOnly} onChange={event => setIssuesOnly(event.target.checked)} />
         Show issues only
@@ -179,5 +175,5 @@ export function ProjectInspector({
           </ul>}
       </section>;
     })}
-  </section>;
+  </ModulePanel>;
 }

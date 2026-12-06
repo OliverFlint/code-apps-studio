@@ -38,7 +38,7 @@ test('preserves numeric choice values and adds labels from the generated schema'
 test('builds a generated service query and escapes apostrophes in text filters', () => {
   const options = buildQuery(columns, {
     select: ['name', 'revenue', 'name'],
-    filter: { column: 'name', operator: 'contains', value: "O'Brien" },
+    filters: [{ column: 'name', operator: 'contains', value: "O'Brien" }],
     sort: { column: 'revenue', direction: 'desc' },
     top: '50',
   });
@@ -49,9 +49,12 @@ test('builds a generated service query and escapes apostrophes in text filters',
     orderBy: ['revenue desc'],
   });
   const snippet = formatQuery(options, 'src/generated/services/AccountsService.ts');
+  assert.match(snippet, /import type \{ IGetAllOptions \} from "\.\.\/generated\/models\/CommonModels"/);
+  assert.match(snippet, /export const options: IGetAllOptions =/);
   assert.match(snippet, /import \{ AccountsService \} from "\.\.\/generated\/services\/AccountsService"/);
   assert.match(snippet, /return AccountsService\.getAll\(options\)/);
   assert.doesNotMatch(formatQuery(options), /import|getAll/);
+  assert.match(formatQuery(options), /export const options =/);
 });
 
 test('rejects unsupported fields, invalid literals and invalid limits', () => {
@@ -59,7 +62,22 @@ test('rejects unsupported fields, invalid literals and invalid limits', () => {
   assert.throws(() => buildQuery(columns, { select: ['parentaccountid'], top: '50' }), /supported column/);
   assert.throws(() => buildQuery(columns, { select: ['name'], top: '5001' }), /row limit/);
   assert.throws(() => buildQuery(columns, { select: ['name'], top: '10',
-    filter: { column: 'revenue', operator: 'eq', value: '1 or true' } }), /valid number/);
+    filters: [{ column: 'revenue', operator: 'eq', value: '1 or true' }] }), /valid number/);
   assert.equal(buildQuery(columns, { select: ['name'], top: '10',
-    filter: { column: 'active', operator: 'eq', value: 'TRUE' } }).filter, 'active eq true');
+    filters: [{ column: 'active', operator: 'eq', value: 'TRUE' }] }).filter, 'active eq true');
+});
+
+test('combines an ordered list of filters with AND or OR and identifies invalid rows', () => {
+  const input = { select: ['name'], top: '50', filters: [
+    { column: 'name', operator: 'contains', value: "O'Brien" },
+    { column: 'revenue', operator: 'ne', value: '0' },
+    { column: 'active', operator: 'eq', value: 'true' },
+  ] as const };
+  assert.equal(buildQuery(columns, input).filter, "contains(name,'O''Brien') and revenue ne 0 and active eq true");
+  assert.equal(buildQuery(columns, { ...input, filterMatch: 'any' }).filter,
+    "contains(name,'O''Brien') or revenue ne 0 or active eq true");
+  assert.equal(buildQuery(columns, { ...input, filters: [] }).filter, undefined);
+  assert.throws(() => buildQuery(columns, {
+    ...input, filters: [input.filters[0], { column: '', operator: 'eq', value: '' }],
+  }), /Filter 2.*Choose a filter column/);
 });

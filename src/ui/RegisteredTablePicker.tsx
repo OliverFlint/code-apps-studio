@@ -6,6 +6,7 @@ import { inspectProject } from '../core/inspection';
 import type { InspectionFile } from '../core/inspection';
 import { readTableSchema } from '../core/schema-drift';
 import type { Project, ProjectSnapshot } from '../core/model';
+import { ModulePanel } from './ModulePanel';
 
 export type TablePickerContext = {
   host: Pptb | null;
@@ -49,16 +50,10 @@ export function RegisteredTablePicker({ host, opened, title, description, render
     }
   }
 
-  return <section className="project-inspector" aria-labelledby="table-builder-title">
-    <header className="inspector-heading">
-      <div>
-        <h1 id="table-builder-title">{title}</h1>
-        <p>{description}</p>
-      </div>
-    </header>
+  return <ModulePanel titleId="table-builder-title" title={title} description={description}>
     {!opened && <p className="inspector-state">Open a Code Apps project to choose a registered Dataverse table.</p>}
     {opened && !tables.length && <p className="inspector-state">This project has no registered Dataverse tables.</p>}
-    {table && <div className="inspector-toolbar">
+    {table && <div className="module-toolbar">
       <label>Dataverse table{' '}
         <select value={table.id} onChange={event => setSelected(event.target.value)}>
           {tables.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -68,5 +63,5 @@ export function RegisteredTablePicker({ host, opened, title, description, render
     {table && <div className="inspector-category">
       {editor ?? <p role="status">Reading the generated schema…</p>}
     </div>}
-  </section>;
+  </ModulePanel>;
 }

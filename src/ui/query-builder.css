@@ -1,5 +1,3 @@
-.builder-workspace { max-width: 112rem; padding-inline: clamp(1rem, 3vw, 2.5rem); }
-
 .query-builder {
   display: grid;
   grid-template-areas: "columns preview" "options preview";
@@ -32,6 +30,9 @@
 .query-builder select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .query-selection { grid-area: columns; }
 .query-options { grid-area: options; display: grid; align-content: start; gap: .65rem; }
+.query-filters, .query-filter { display: grid; gap: .55rem; }
+.query-filters > label { display: grid; gap: .25rem; }
+.query-filters button { justify-self: start; }
 .query-options > .query-choice-labels { display: flex; align-items: baseline; gap: .4rem; }
 .mock-column-formats { display: grid; gap: .55rem; padding-top: .65rem; border-top: 1px solid var(--line); }
 .mock-column-formats label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: .5rem; }
@@ -45,6 +46,7 @@
 .query-preview p { margin-block: .35rem; }
 .snippet-export { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem 1rem; margin-top: .75rem; }
 .snippet-filename { display: grid; gap: .25rem; flex: 1 1 13rem; min-width: 0; }
+.code-preview-actions { display: flex; justify-content: flex-end; margin-top: .5rem; }
 .code-preview {
   margin: .5rem 0;
   border: 1px solid var(--line);
@@ -71,8 +73,34 @@
   border-inline-end: 1px solid var(--line);
 }
 
+.code-preview-dialog {
+  width: calc(100% - 2rem);
+  height: calc(100% - 2rem);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+.code-preview-dialog[open] { display: flex; flex-direction: column; }
+.code-preview-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.code-preview-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem 1rem;
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.code-preview-dialog .actions { align-items: center; }
+.code-preview-dialog .code-preview { flex: 1; min-height: 0; margin: .75rem; }
+.code-preview-dialog .cm-editor { height: 100%; max-height: none; }
+
 @media (min-width: 74rem) {
-  .query-builder--query {
+  .query-builder {
     grid-template-areas: "columns options preview";
     grid-template-columns: minmax(0, 1.3fr) minmax(0, .85fr) minmax(0, 1.45fr);
     grid-template-rows: auto;

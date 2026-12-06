@@ -5,6 +5,7 @@ import { environmentIssue, normalize, parseProject, sourceKey } from '../core/mo
 import type { Connection, Kind, Project, ProjectSnapshot, RegisteredSource } from '../core/model';
 import { compareCloudFlow, compareCustomApi, compareTableColumns, readTableSchema } from '../core/schema-drift';
 import type { ColumnDifference, DriftFinding } from '../core/schema-drift';
+import { ModulePanel } from './ModulePanel';
 
 const findingLabels: Record<ColumnDifference['status'], string> = {
   missing: 'Missing from Dataverse metadata',
@@ -92,16 +93,11 @@ export function SchemaDriftChecker({ host, connection, opened }: {
     }
   }
 
-  return <section className="project-inspector" aria-labelledby="drift-title">
-    <header className="inspector-heading">
-      <div>
-        <h1 id="drift-title">Schema Drift Checker</h1>
-        <p>Compare registered data sources with Dataverse metadata in the matching environment.</p>
-      </div>
-    </header>
+  return <ModulePanel titleId="drift-title" title="Schema Drift Checker"
+    description="Compare registered data sources with Dataverse metadata in the matching environment.">
     {!opened && <p className="inspector-state">Open a valid Code Apps project to compare its registered sources.</p>}
     {opened && !sources.length && <p className="inspector-state">This project has no registered sources to compare.</p>}
-    {source && <div className="inspector-toolbar">
+    {source && <div className="module-toolbar">
       <label>
         Data source{' '}
         <select value={sourceKey(source)} disabled={Boolean(progress)} onChange={event => {
@@ -144,5 +140,5 @@ export function SchemaDriftChecker({ host, connection, opened }: {
       </>}
       </>}
     </section>)}
-  </section>;
+  </ModulePanel>;
 }

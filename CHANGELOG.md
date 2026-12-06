@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Move setup and usage instructions into `docs`, add a contribution guide, and include the linked documentation in the package.
+- Open the matching usage guide section from **Help** in each module. Mock Data Generator Help links to a Storybook walkthrough for offline development and testing.
+- All modules share a full-width workspace, consistent panel spacing, and responsive builder layouts.
+- Expand any of the three code previews for easier review. Text zoom starts at 100% and can increase to 200%.
+- Combine multiple Query Builder filters with AND or OR.
+- Import and apply the generated `IGetAllOptions` type in query modules with a generated service.
+
 ## 0.6.0
 
 - Mock Data Generator creates seeded TypeScript fixtures from registered Dataverse table schemas and saves them to `src/mocks`.

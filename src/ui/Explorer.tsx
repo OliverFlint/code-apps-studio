@@ -12,6 +12,9 @@ import { SchemaDriftChecker } from './SchemaDriftChecker';
 import { QueryBuilder } from './QueryBuilder';
 import { ComponentGenerator } from './ComponentGenerator';
 import { MockDataGenerator } from './MockDataGenerator';
+import { ModuleHelp } from './ModuleHelp';
+import type { StudioModule } from './ModuleHelp';
+import { ModulePanel } from './ModulePanel';
 
 const kinds: Record<Kind, string> = { table: 'Tables', api: 'Custom APIs', flow: 'Cloud flows' };
 const hints: Record<Kind, string> = {
@@ -32,7 +35,7 @@ const outcomeId = (source: Source) => `outcome-${source.kind}-${normalize(source
 const cataloguePageSize = 75;
 
 export function Explorer({ host }: { host: Pptb | null }) {
-  const [module, setModule] = useState<'explorer' | 'inspector' | 'drift' | 'query' | 'component' | 'mock'>('explorer');
+  const [module, setModule] = useState<StudioModule>('explorer');
   const [opened, setOpened] = useState<OpenProject>();
   const [folder, setFolder] = useState<{
     path: string; project?: Pick<Project, 'name' | 'environmentId'>; configError?: string; inventoryError?: string;
@@ -380,7 +383,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
     }
   }
 
-  return <main className={module === 'query' || module === 'component' || module === 'mock' ? 'builder-workspace' : undefined}>
+  return <main>
     <header className="masthead">
       <strong className="brand">
         <img src={`${import.meta.env.BASE_URL}studio.svg`} alt="" width={48} height={48} />
@@ -401,6 +404,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
         onClick={() => setModule('component')}>React Component Generator</button>
       <button aria-pressed={module === 'mock'} disabled={busy || Boolean(plan)}
         onClick={() => setModule('mock')}>Mock Data Generator</button>
+      <ModuleHelp key={module} module={module} />
     </nav>
 
     <section className="project" aria-label="Code Apps project">
@@ -442,19 +446,14 @@ export function Explorer({ host }: { host: Pptb | null }) {
     /> : module === 'component' ? <ComponentGenerator key={JSON.stringify([opened?.snapshot.path, revision])} host={host} opened={opened}
     /> : module === 'mock' ? <MockDataGenerator key={JSON.stringify([opened?.snapshot.path, revision])} host={host} opened={opened}
     /> : <>
-    <section className="explorer" aria-labelledby="explorer-title">
-      <div className="explorer-heading">
-        <div>
-          <h1 id="explorer-title">Data Source Explorer</h1>
-          <p>{operation === 'add' ? hints[kind] : `Select registered sources to ${operation} in this project.`}</p>
-        </div>
-        {opened && <div role="status" className={issue ? 'header-environment warning' : 'header-environment'}>
-          <small>{issue ?? 'Project and Toolbox environments match.'}</small>
-          {issue ? <small>Project <code>{opened.project.environmentId}</code></small> : <code>{opened.project.environmentId}</code>}
-          {issue && <small>Toolbox <code>{connectedEnvironment ?? 'Unverified'}</code></small>}
-        </div>}
-      </div>
-      <div className="toolbar">
+    <ModulePanel titleId="explorer-title" title="Data Source Explorer"
+      description={operation === 'add' ? hints[kind] : `Select registered sources to ${operation} in this project.`}
+      status={opened && <div role="status" className={issue ? 'header-environment warning' : 'header-environment'}>
+        <small>{issue ?? 'Project and Toolbox environments match.'}</small>
+        {issue ? <small>Project <code>{opened.project.environmentId}</code></small> : <code>{opened.project.environmentId}</code>}
+        {issue && <small>Toolbox <code>{connectedEnvironment ?? 'Unverified'}</code></small>}
+      </div>}>
+      <div className="module-toolbar toolbar">
         <div className="toolbar-group toolbar-operation">
           <span id="operation-label">Operation</span>
           <nav aria-labelledby="operation-label">
@@ -555,7 +554,7 @@ export function Explorer({ host }: { host: Pptb | null }) {
             onClick={event => preview(pending, event.currentTarget)}>Preview commands</button>
         </div>
       </footer>
-    </section>
+    </ModulePanel>
 
     {plan && <section className="review" aria-labelledby="review-title">
       <h2 ref={reviewTitle} tabIndex={-1} id="review-title">
